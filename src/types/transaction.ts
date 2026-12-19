@@ -1,0 +1,38 @@
+/** The normalized, bank-neutral record persisted locally after import. */
+export type Bank = "SBI" | "ICICI" | "HDFC" | "SARASWAT" | "UNKNOWN";
+export type TransactionKind = "debit" | "credit";
+
+export interface NormalizedTransaction {
+  /** Stable ID generated during import; never derived from an account number. */
+  id: string;
+  bank: Bank;
+  date: string; // ISO calendar date, YYYY-MM-DD
+  valueDate?: string;
+  description: string;
+  amount: number; // Always positive; direction is represented by kind.
+  kind: TransactionKind;
+  balance?: number;
+  reference?: string;
+  category?: string;
+  sourceRow: number;
+}
+
+export interface StatementMetadata {
+  bank: Bank;
+  sourceSheet?: string;
+  accountLabel?: string;
+  period?: { from?: string; to?: string };
+  importedAt: string;
+  rowCount: number;
+}
+
+export interface ParseWarning {
+  code: "NO_TRANSACTIONS" | "HEADER_NOT_FOUND" | "UNSUPPORTED_SHEET" | "MALFORMED_ROW";
+  message: string;
+}
+
+export interface ParseResult {
+  metadata: StatementMetadata;
+  transactions: NormalizedTransaction[];
+  warnings: ParseWarning[];
+}

@@ -1,3 +1,8 @@
+# Private bank statements (never commit)
+*.xls
+*.xlsx
+private/
+
 # Logs
 logs
 *.log

@@ -1,0 +1,107 @@
+import * as XLSX from "xlsx";
+import type { Bank, NormalizedTransaction, ParseResult, StatementMetadata, TransactionKind } from "../types/transaction";
+
+type Cell = string | number | Date | null | undefined;
+export type SheetRows = Cell[][];
+
+const clean = (value: Cell) => String(value ?? "").replace(/\s+/g, " ").trim();
+const header = (value: Cell) => clean(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+const number = (value: Cell): number | undefined => {
+  if (typeof value === "number") return Number.isFinite(value) ? Math.abs(value) : undefined;
+  const raw = clean(value);
+  if (!raw) return undefined;
+  const parsed = Number(raw.replace(/[₹,]/g, "").replace(/\(([^)]+)\)/, "-$1"));
+  return Number.isFinite(parsed) ? Math.abs(parsed) : undefined;
+};
+const date = (value: Cell): string | undefined => {
+  if (value instanceof Date && !Number.isNaN(value.valueOf())) return value.toISOString().slice(0, 10);
+  if (typeof value === "number") {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    return parsed ? `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}` : undefined;
+  }
+  const raw = clean(value);
+  if (!raw) return undefined;
+  const parts = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (parts) {
+    const year = parts[3].length === 2 ? 2000 + Number(parts[3]) : Number(parts[3]);
+    return `${year}-${parts[2].padStart(2, "0")}-${parts[1].padStart(2, "0")}`;
+  }
+  const parsedDate = new Date(raw);
+  return Number.isNaN(parsedDate.valueOf()) ? undefined : parsedDate.toISOString().slice(0, 10);
+};
+
+function findHeader(rows: SheetRows, required: string[], preferred?: number): number | undefined {
+  const candidates = rows.map((row, index) => ({ index, values: row.map(header) }))
+    .filter(({ values }) => required.every(key => values.some(value => value.includes(key))));
+  if (!candidates.length) return undefined;
+  return candidates.sort((a, b) => Math.abs(a.index - (preferred ?? 0)) - Math.abs(b.index - (preferred ?? 0)))[0].index;
+}
+function column(headers: Cell[], ...names: string[]) {
+  return headers.findIndex(cell => names.some(name => header(cell).includes(name)));
+}
+function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date: number; description: number; debit: number; credit: number; balance: number; valueDate?: number }): NormalizedTransaction | undefined {
+  const when = date(row[columns.date]);
+  const description = clean(row[columns.description]);
+  const debit = columns.debit >= 0 ? number(row[columns.debit]) : undefined;
+  const credit = columns.credit >= 0 ? number(row[columns.credit]) : undefined;
+  if (!when || !description || (!debit && !credit)) return undefined;
+  const kind: TransactionKind = credit ? "credit" : "debit";
+  const amount = credit ?? debit!;
+  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, amount, kind, balance: number(row[columns.balance]), sourceRow };
+}
+function parseRows(bank: Bank, rows: SheetRows, headerIndex: number, metadata: StatementMetadata, config: { date: string[]; description: string[]; debit: string[]; credit: string[]; balance: string[]; valueDate?: string[]; skip?: (row: Cell[]) => boolean }): ParseResult {
+  const headings = rows[headerIndex];
+  const cols = { date: column(headings, ...config.date), description: column(headings, ...config.description), debit: column(headings, ...config.debit), credit: column(headings, ...config.credit), balance: column(headings, ...config.balance), valueDate: config.valueDate ? column(headings, ...config.valueDate) : undefined };
+  // Some SBI exports wrap long Details values onto following blank-date rows.
+  // Fold those continuations before the single O(N) normalization pass.
+  const dataRows = rows.slice(headerIndex + 1).map(row => [...row]);
+  for (let index = 1; index < dataRows.length; index++) {
+    const current = dataRows[index];
+    if (!config.skip?.(current) && !date(current[cols.date]) && clean(current[cols.description]) && !number(current[cols.debit]) && !number(current[cols.credit])) {
+      const previous = dataRows[index - 1];
+      previous[cols.description] = `${clean(previous[cols.description])} ${clean(current[cols.description])}`.trim();
+      current[cols.description] = "";
+    }
+  }
+  const transactions = dataRows.flatMap((row, offset) => config.skip?.(row) ? [] : [transaction(bank, headerIndex + 2 + offset, row, cols)]).filter((item): item is NormalizedTransaction => item !== undefined);
+  return { metadata: { ...metadata, rowCount: transactions.length }, transactions, warnings: [] };
+}
+
+export function parseSbi(rows: SheetRows): ParseResult {
+  const head = findHeader(rows, ["date"], 17);
+  const metadata = baseMetadata("SBI", "sheet");
+  if (head === undefined) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
+  return parseRows("SBI", rows, head, metadata, { date: ["txn date", "transactiondate", "date"], description: ["details", "description", "narration"], debit: ["debit", "withdrawal"], credit: ["credit", "deposit"], balance: ["balance"] });
+}
+export function parseIcici(rows: SheetRows): ParseResult {
+  const head = findHeader(rows, ["valuedate", "remarks"], 12);
+  const metadata = baseMetadata("ICICI", "OpTransactionHistory");
+  if (head === undefined) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
+  return parseRows("ICICI", rows, head, metadata, { date: ["transactiondate", "date"], valueDate: ["valuedate"], description: ["remarks", "narration"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"] });
+}
+export function parseHdfc(rows: SheetRows): ParseResult {
+  const head = findHeader(rows, ["date", "narration"], 20);
+  const metadata = baseMetadata("HDFC", "Sheet 1");
+  if (head === undefined) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
+  return parseRows("HDFC", rows, head, metadata, { date: ["date"], description: ["narration", "description"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"], skip: row => row.some(value => clean(value).startsWith("***")) });
+}
+export function parseSaraswat(rows: SheetRows): ParseResult {
+  const head = findHeader(rows, ["date"], 0);
+  const metadata = baseMetadata("SARASWAT", "dynamic");
+  if (head === undefined) return noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");
+  const result = parseRows("SARASWAT", rows, head, metadata, { date: ["date"], description: ["narration", "particular", "description", "details"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"] });
+  return result.transactions.length ? result : noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");
+}
+function baseMetadata(bank: Bank, sourceSheet: string): StatementMetadata { return { bank, sourceSheet, importedAt: new Date(0).toISOString(), rowCount: 0 }; }
+function noTransactions(metadata: StatementMetadata, message: string, code: "NO_TRANSACTIONS" | "HEADER_NOT_FOUND"): ParseResult { return { metadata, transactions: [], warnings: [{ code, message }] }; }
+
+export function worksheetRows(workbook: XLSX.WorkBook, sheetName: string): SheetRows {
+  const sheet = workbook.Sheets[sheetName];
+  if (!sheet) throw new Error(`Expected worksheet '${sheetName}' was not found.`);
+  return XLSX.utils.sheet_to_json<Cell[]>(sheet, { header: 1, defval: "", raw: true });
+}
+export function parseWorkbook(bank: Exclude<Bank, "UNKNOWN">, workbook: XLSX.WorkBook): ParseResult {
+  const sheets: Record<Exclude<Bank, "UNKNOWN">, string> = { SBI: "sheet", ICICI: "OpTransactionHistory", HDFC: "Sheet 1", SARASWAT: workbook.SheetNames[0] ?? "" };
+  const rows = worksheetRows(workbook, sheets[bank]);
+  return ({ SBI: parseSbi, ICICI: parseIcici, HDFC: parseHdfc, SARASWAT: parseSaraswat }[bank])(rows);
+}

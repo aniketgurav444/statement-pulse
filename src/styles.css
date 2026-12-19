@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+@theme { --color-pulse: #0f766e; }
+
+body { margin: 0; background: #f8fafc; color: #0f172a; font-family: ui-sans-serif, system-ui, sans-serif; }
+main { margin: 0 auto; max-width: 42rem; padding: 2rem 1rem; }
+h1 { color: var(--color-pulse); }
