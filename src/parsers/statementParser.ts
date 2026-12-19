@@ -88,6 +88,8 @@ export function parseHdfc(rows: SheetRows): ParseResult {
 export function parseSaraswat(rows: SheetRows): ParseResult {
   const head = findHeader(rows, ["date"], 0);
   const metadata = baseMetadata("SARASWAT", "dynamic");
+  const accountRow = rows.find(row => /account\s*(holder|name|number)/i.test(clean(row[0])));
+  if (accountRow) metadata.accountLabel = clean(accountRow[1]);
   if (head === undefined) return noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");
   const result = parseRows("SARASWAT", rows, head, metadata, { date: ["date"], description: ["narration", "particular", "description", "details"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"] });
   return result.transactions.length ? result : noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");

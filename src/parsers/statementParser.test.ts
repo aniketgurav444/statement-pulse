@@ -28,6 +28,7 @@ describe("bank statement parsers", () => {
   it("returns a safe warning for a Saraswat metadata-only export", () => {
     const result = parseSaraswat(saraswatMetadataOnlyFixture);
     expect(result.transactions).toHaveLength(0);
+    expect(result.metadata.accountLabel).toBe("Synthetic User");
     expect(result.warnings[0]).toMatchObject({ code: "NO_TRANSACTIONS", message: "No transactions in export" });
   });
 });

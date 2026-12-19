@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, projectMandates, taxTags } from "./analysis";
+import type { NormalizedTransaction } from "../types/transaction";
+
+const tx = (id: string, bank: NormalizedTransaction["bank"], date: string, kind: NormalizedTransaction["kind"], amount: number, description: string, balance?: number): NormalizedTransaction => ({ id, bank, date, kind, amount, description, sourceRow: 1, balance });
+
+describe("local analysis engine", () => {
+  it("deduplicates cross-bank UPI hops with date buckets", () => {
+    const output = deduplicateSelfTransfers([tx("out", "SBI", "2025-05-02", "debit", 5000, "UPI SELF TRANSFER"), tx("in", "ICICI", "2025-05-03", "credit", 5000, "UPI/SELF/TRANSFER")]);
+    expect(output.matches).toHaveLength(1); expect(output.excludedTransactionIds).toEqual(new Set(["out", "in"]));
+  });
+  it("classifies bills without treating EMI as a bill, and flags investment refunds", () => {
+    expect(categorize(tx("b", "HDFC", "2025-05-02", "debit", 500, "ELECTRICITY BILL")).category).toBe("Bills");
+    expect(categorize(tx("e", "HDFC", "2025-05-02", "debit", 500, "NACH EMI")).category).toBe("Fund Transfers & Withdrawals");
+    expect(categorize(tx("r", "ICICI", "2025-05-03", "credit", 100, "NPS REFUND")).isRefundOrReversal).toBe(true);
+  });
+  it("detects early salary but excludes loan and UPI credits", () => {
+    const values = [tx("s", "SBI", "2025-05-01", "credit", 80000, "SALARY ACME"), tx("l", "SBI", "2025-05-02", "credit", 80000, "LOAN CREDIT"), tx("u", "ICICI", "2025-05-03", "credit", 5000, "UPI TRANSFER")];
+    expect(detectEarlyMonthIncome(values).map(item => item.id)).toEqual(["s"]);
+  });
+  it("clusters recurring NACH payments and projects the next 30/60/90-day dates", () => {
+    const recurring = detectRecurringMandates([tx("m1", "SBI", "2025-04-05", "debit", 12000, "NACH EMI HOME LOAN"), tx("m2", "SBI", "2025-05-05", "debit", 12000, "NACH EMI HOME LOAN")]);
+    const projected = projectMandates(recurring, "2025-05-06", 90, 10000);
+    expect(projected.dues.map(item => item.dueDate)).toEqual(["2025-06-05", "2025-07-05"]);
+    expect(projected.alerts).toHaveLength(2);
+  });
+  it("marks tax-relevant records as proof-required", () => {
+    expect(taxTags(tx("n", "ICICI", "2025-05-04", "debit", 1000, "NPS CONTRIBUTION"))).toEqual([{ label: "NPS", status: "Verify with CA / Needs Proof" }]);
+    expect(taxTags(tx("x", "HDFC", "2025-05-04", "debit", 1000, "HOSPITAL MEDICAL CLAIM"))).toHaveLength(1);
+  });
+});

@@ -10,6 +10,7 @@ StatementPulse is an offline-first, mobile-friendly PWA for analysing statements
 
 - `src/types/` — normalized application data model.
 - `src/parsers/` — spreadsheet import and bank-specific adapters.
+- `src/engine/` — local-only categorisation, transfer, income, EMI, and tax analysis.
 - `src/fixtures/` — synthetic spreadsheet-like fixtures only.
 - `src/**/*.test.ts` — Vitest tests.
 
@@ -22,4 +23,4 @@ StatementPulse is an offline-first, mobile-friendly PWA for analysing statements
 
 ## Performance expectations
 
-Statement normalization and parsing must be O(N) in statement rows, with a single pass after header detection. Self-transfer matching must use date-bucketed hash maps, O(N) expected time and O(N) space; never use a nested comparison of all transactions. EMI schedule projection should be O(M), where M is the number of projected instalments, and avoid materializing unrelated date ranges. Prefer bounded, explicit memory use for browser-scale files.
+Statement normalization and parsing must be O(N) in statement rows, with a single pass after header detection. Self-transfer matching must use date-bucketed hash maps, O(N) expected time and O(N) space; never use a nested comparison of all transactions. EMI schedule projection may sort R recurring candidates and must remain O(R log R), plus the number of due dates emitted. Prefer bounded, explicit memory use for browser-scale files.
