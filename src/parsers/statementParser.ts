@@ -68,9 +68,16 @@ function parseRows(bank: Bank, rows: SheetRows, headerIndex: number, metadata: S
 }
 
 export function parseSbi(rows: SheetRows): ParseResult {
-  const head = findHeader(rows, ["date"], 17);
+  // SBI templates move the table after account metadata; identify the actual
+  // transaction header rather than relying on its historical row number.
+  const head = rows.findIndex(row => {
+    const labels = row.map(header);
+    const hasDate = labels.some(label => ["date", "txndate", "transactiondate"].includes(label));
+    const hasDetails = labels.some(label => /details|description|narration/.test(label));
+    return hasDate && hasDetails && labels.some(label => label.includes("debit")) && labels.some(label => label.includes("credit"));
+  });
   const metadata = baseMetadata("SBI", "sheet");
-  if (head === undefined) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
+  if (head < 0) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
   return parseRows("SBI", rows, head, metadata, { date: ["txn date", "transactiondate", "date"], description: ["details", "description", "narration"], debit: ["debit", "withdrawal"], credit: ["credit", "deposit"], balance: ["balance"] });
 }
 export function parseIcici(rows: SheetRows): ParseResult {
@@ -103,7 +110,10 @@ export function worksheetRows(workbook: XLSX.WorkBook, sheetName: string): Sheet
   return XLSX.utils.sheet_to_json<Cell[]>(sheet, { header: 1, defval: "", raw: true });
 }
 export function parseWorkbook(bank: Exclude<Bank, "UNKNOWN">, workbook: XLSX.WorkBook): ParseResult {
-  const sheets: Record<Exclude<Bank, "UNKNOWN">, string> = { SBI: "sheet", ICICI: "OpTransactionHistory", HDFC: "Sheet 1", SARASWAT: workbook.SheetNames[0] ?? "" };
+  const sheets: Record<Exclude<Bank, "UNKNOWN">, string> = {
+    SBI: workbook.SheetNames.find(name => /^sheet\d*$/i.test(name)) ?? "sheet",
+    ICICI: "OpTransactionHistory", HDFC: "Sheet 1", SARASWAT: workbook.SheetNames[0] ?? ""
+  };
   const rows = worksheetRows(workbook, sheets[bank]);
   return ({ SBI: parseSbi, ICICI: parseIcici, HDFC: parseHdfc, SARASWAT: parseSaraswat }[bank])(rows);
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseHdfc, parseIcici, parseSaraswat, parseSbi } from "./statementParser";
+import * as XLSX from "xlsx";
+import { readFileSync } from "node:fs";
+import { parseHdfc, parseIcici, parseSaraswat, parseSbi, parseWorkbook } from "./statementParser";
 import { hdfcFixture, iciciFixture, saraswatMetadataOnlyFixture, saraswatTransactionsFixture, sbiFixture } from "../fixtures/statements";
 
 describe("bank statement parsers", () => {
@@ -8,6 +10,13 @@ describe("bank statement parsers", () => {
     expect(result.transactions).toHaveLength(3);
     expect(result.transactions[1]).toMatchObject({ kind: "debit", amount: 5000, description: "UPI-SELF TRANSFER TO SAVINGS" });
     expect(result.transactions[0].date).toBe("2025-05-01");
+  });
+  it("imports DUMMY_SBI_AccountStatement.xlsx from its dynamic sheet1 header", () => {
+    const workbook = XLSX.read(readFileSync("src/fixtures/DUMMY_SBI_AccountStatement.xlsx"), { type: "buffer", cellDates: true });
+    const result = parseWorkbook("SBI", workbook);
+    expect(result.warnings).toHaveLength(0);
+    expect(result.transactions).toHaveLength(13);
+    expect(result.transactions[0]).toMatchObject({ kind: "credit", amount: 65000, description: "DEP TFR SALARY CREDIT OCTOBER 2026 ACME TECH PVT LTD" });
   });
   it("parses the ICICI Value Date, withdrawals and deposits", () => {
     const result = parseIcici(iciciFixture);
