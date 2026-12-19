@@ -54,6 +54,8 @@ export function detectEarlyMonthIncome(transactions: NormalizedTransaction[]): N
 export interface RecurringMandate { description: string; amount: number; dayOfMonth: number; sourceIds: string[]; }
 export interface DueProjection { sourceIds: string[]; dueDate: string; amount: number; }
 export interface CashBufferAlert { dueDate: string; amount: number; availableBalance: number; shortfall: number; }
+export type BreakdownRange = "day" | "week" | "month" | "year" | "custom";
+export interface CategoryBreakdownOptions { category: Category; range: BreakdownRange; now: string; start?: string; end?: string; bank?: NormalizedTransaction["bank"] | "ALL"; }
 const mandateFingerprint = (item: NormalizedTransaction) => upper(item).replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
 
 /** Sorting recurring candidates gives stable O(R log R) mandate clustering. */
@@ -82,6 +84,17 @@ export function projectMandates(mandates: RecurringMandate[], from: string, days
   dues.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const alerts = availableBalance === undefined ? [] : dues.filter(due => due.amount > availableBalance).map(due => ({ ...due, availableBalance, shortfall: due.amount - availableBalance }));
   return { dues, alerts };
+}
+
+/** Local date filtering used by the category drill-down; end bounds are inclusive. */
+export function filterCategoryBreakdown(transactions: NormalizedTransaction[], options: CategoryBreakdownOptions): NormalizedTransaction[] {
+  const now = asDate(options.now); const start = new Date(now); const end = options.range === "custom" ? options.end : options.now;
+  if (options.range === "day") start.setUTCDate(start.getUTCDate() - 1);
+  if (options.range === "week") start.setUTCDate(start.getUTCDate() - 7);
+  if (options.range === "month") start.setUTCMonth(start.getUTCMonth() - 1);
+  if (options.range === "year") start.setUTCFullYear(start.getUTCFullYear() - 1);
+  const from = options.range === "custom" ? options.start : start.toISOString().slice(0, 10);
+  return transactions.filter(item => item.kind === "debit" && categorize(item).category === options.category && (options.bank === undefined || options.bank === "ALL" || item.bank === options.bank) && item.date >= (from ?? "") && item.date <= (end ?? options.now)).sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export function taxTags(transaction: NormalizedTransaction): TaxTag[] {

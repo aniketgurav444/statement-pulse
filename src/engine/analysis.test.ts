@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, projectMandates, taxTags } from "./analysis";
+import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, filterCategoryBreakdown, projectMandates, taxTags } from "./analysis";
 import type { NormalizedTransaction } from "../types/transaction";
 
 const tx = (id: string, bank: NormalizedTransaction["bank"], date: string, kind: NormalizedTransaction["kind"], amount: number, description: string, balance?: number): NormalizedTransaction => ({ id, bank, date, kind, amount, description, sourceRow: 1, balance });
@@ -23,6 +23,16 @@ describe("local analysis engine", () => {
     const projected = projectMandates(recurring, "2025-05-06", 90, 10000);
     expect(projected.dues.map(item => item.dueDate)).toEqual(["2025-06-05", "2025-07-05"]);
     expect(projected.alerts).toHaveLength(2);
+  });
+  it("limits an upcoming schedule to its 1-month projection window", () => {
+    const mandates = [{ description: "EMI", amount: 1000, dayOfMonth: 14, sourceIds: ["e"] }];
+    expect(projectMandates(mandates, "2027-01-15", 30).dues.map(due => due.dueDate)).toEqual(["2027-02-14"]);
+  });
+  it("filters category breakdowns by range and selected account", () => {
+    const records = [tx("a", "SBI", "2026-12-18", "debit", 300, "SWIGGY FOOD"), tx("b", "HDFC", "2026-12-16", "debit", 400, "SWIGGY FOOD"), tx("c", "SBI", "2026-11-01", "debit", 500, "SWIGGY FOOD")];
+    const output = filterCategoryBreakdown(records, { category: "Food & Dining", range: "week", now: "2026-12-20", bank: "SBI" });
+    expect(output.map(item => item.id)).toEqual(["a"]);
+    expect(filterCategoryBreakdown(records, { category: "Food & Dining", range: "custom", now: "2026-12-20", start: "2026-12-15", end: "2026-12-18", bank: "ALL" })).toHaveLength(2);
   });
   it("never renders ₹0 or NaN EMI projections and uses the median positive mandate amount", () => {
     const recurring = detectRecurringMandates([
