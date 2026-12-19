@@ -58,17 +58,26 @@ const mandateFingerprint = (item: NormalizedTransaction) => upper(item).replace(
 
 /** Sorting recurring candidates gives stable O(R log R) mandate clustering. */
 export function detectRecurringMandates(transactions: NormalizedTransaction[]): RecurringMandate[] {
-  const candidates = transactions.filter(item => item.kind === "debit" && /(NACH|ACH|CMP|EMI|MANDATE)/.test(upper(item))).sort((a, b) => a.date.localeCompare(b.date));
+  const candidates = transactions
+    .filter(item => item.kind === "debit" && Number.isFinite(item.amount) && item.amount > 0 && /(NACH|ACH|CMP|EMI|MANDATE)/.test(upper(item)))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const grouped = new Map<string, NormalizedTransaction[]>();
-  for (const item of candidates) { const groupKey = `${mandateFingerprint(item)}|${item.amount}|${day(item.date)}`; const group = grouped.get(groupKey) ?? []; group.push(item); grouped.set(groupKey, group); }
-  return [...grouped.values()].filter(group => group.length >= 2).map(group => ({ description: group[0].description, amount: group[0].amount, dayOfMonth: day(group[0].date), sourceIds: group.map(item => item.id) }));
+  for (const item of candidates) { const groupKey = `${mandateFingerprint(item)}|${day(item.date)}`; const group = grouped.get(groupKey) ?? []; group.push(item); grouped.set(groupKey, group); }
+  return [...grouped.values()].filter(group => group.length >= 2).map(group => {
+    const amounts = group.map(item => item.amount).filter(amount => Number.isFinite(amount) && amount > 0).sort((a, b) => a - b);
+    // The median resists an occasional partial/duplicate debit while retaining
+    // the last valid debit as a safe fallback for an even or sparse cluster.
+    const middle = Math.floor(amounts.length / 2);
+    const amount = amounts.length % 2 ? amounts[middle] : (amounts[middle - 1] + amounts[middle]) / 2;
+    return { description: group.at(-1)?.description ?? group[0].description, amount, dayOfMonth: day(group[0].date), sourceIds: group.map(item => item.id) };
+  }).filter(mandate => Number.isFinite(mandate.amount) && mandate.amount > 0);
 }
 export function projectMandates(mandates: RecurringMandate[], from: string, days = 90, availableBalance?: number): { dues: DueProjection[]; alerts: CashBufferAlert[] } {
   const end = addDays(from, days); const dues: DueProjection[] = [];
-  for (const mandate of mandates) for (let cursor = new Date(`${from.slice(0, 7)}-01T00:00:00Z`); cursor.toISOString().slice(0, 10) <= end; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
+  for (const mandate of mandates.filter(item => Number.isFinite(item.amount) && item.amount > 0)) for (let cursor = new Date(`${from.slice(0, 7)}-01T00:00:00Z`); cursor.toISOString().slice(0, 10) <= end; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
     const lastDay = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
     const dueDate = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(mandate.dayOfMonth, lastDay)).padStart(2, "0")}`;
-    if (dueDate > from && dueDate <= end) dues.push({ sourceIds: mandate.sourceIds, dueDate, amount: mandate.amount });
+    if (dueDate > from && dueDate <= end && Number.isFinite(mandate.amount) && mandate.amount > 0) dues.push({ sourceIds: mandate.sourceIds, dueDate, amount: mandate.amount });
   }
   dues.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const alerts = availableBalance === undefined ? [] : dues.filter(due => due.amount > availableBalance).map(due => ({ ...due, availableBalance, shortfall: due.amount - availableBalance }));

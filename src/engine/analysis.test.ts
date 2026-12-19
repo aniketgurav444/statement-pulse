@@ -24,6 +24,18 @@ describe("local analysis engine", () => {
     expect(projected.dues.map(item => item.dueDate)).toEqual(["2025-06-05", "2025-07-05"]);
     expect(projected.alerts).toHaveLength(2);
   });
+  it("never renders ₹0 or NaN EMI projections and uses the median positive mandate amount", () => {
+    const recurring = detectRecurringMandates([
+      tx("a", "SBI", "2026-10-14", "debit", 0, "NACH EMI CAR LOAN"),
+      tx("b", "SBI", "2026-11-14", "debit", 9000, "NACH EMI CAR LOAN"),
+      tx("c", "SBI", "2026-12-14", "debit", 11000, "NACH EMI CAR LOAN"),
+      tx("d", "SBI", "2026-12-14", "debit", Number.NaN, "NACH EMI CAR LOAN")
+    ]);
+    const projected = projectMandates([...recurring, { description: "broken", amount: 0, dayOfMonth: 14, sourceIds: [] }], "2026-12-15", 90);
+    expect(recurring[0].amount).toBe(10000);
+    expect(projected.dues).toHaveLength(3);
+    expect(projected.dues.every(due => Number.isFinite(due.amount) && due.amount > 0)).toBe(true);
+  });
   it("marks tax-relevant records as proof-required", () => {
     expect(taxTags(tx("n", "ICICI", "2025-05-04", "debit", 1000, "NPS CONTRIBUTION"))).toEqual([{ label: "NPS", status: "Verify with CA / Needs Proof" }]);
     expect(taxTags(tx("x", "HDFC", "2025-05-04", "debit", 1000, "HOSPITAL MEDICAL CLAIM"))).toHaveLength(1);
