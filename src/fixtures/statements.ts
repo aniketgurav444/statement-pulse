@@ -15,6 +15,12 @@ export const iciciFixture: SheetRows = padded(12, [
   ["04/05/2025", "04/05/2025", "NPS CONTRIBUTION REFUND", "", "2000", "7000"],
   ["05/05/2025", "05/05/2025", "CMP EMI CAR LOAN", "12500", "", "-5500"]
 ]);
+export const iciciAmountLayoutFixture: SheetRows = [
+  ["Statement metadata"],
+  ["Transaction Date", "Value Date", "Transaction Remarks", "Withdrawal Amt.", "Deposit Amount (INR)", "Balance (INR)"],
+  ["14/12/2026", "14/12/2026", "DEBIT WITH COMMA", "₹ 1,234.50", "-", "99,999.00"],
+  ["15/12/2026", "15/12/2026", "CREDIT WITH COMMA", "", "2,500.00", "102,499.00"]
+];
 export const hdfcFixture: SheetRows = padded(20, [
   ["Date", "Narration", "Chq./Ref.No.", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"],
   ["01/05/2025", "ACH LIFE INSURANCE MANDATE", "H1", "1800", "", "20000"],

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { readFileSync } from "node:fs";
 import { parseHdfc, parseIcici, parseSaraswat, parseSbi, parseWorkbook } from "./statementParser";
-import { hdfcFixture, iciciFixture, saraswatMetadataOnlyFixture, saraswatOperativeLayoutFixture, saraswatTransactionsFixture, sbiFixture } from "../fixtures/statements";
+import { hdfcFixture, iciciAmountLayoutFixture, iciciFixture, saraswatMetadataOnlyFixture, saraswatOperativeLayoutFixture, saraswatTransactionsFixture, sbiFixture } from "../fixtures/statements";
 
 describe("bank statement parsers", () => {
   it("parses shifted SBI columns and joins wrapped Details", () => {
@@ -23,6 +23,12 @@ describe("bank statement parsers", () => {
     expect(result.transactions).toHaveLength(3);
     expect(result.transactions[2]).toMatchObject({ kind: "debit", amount: 12500, valueDate: "2025-05-05" });
     expect(result.transactions.map(item => item.description)).toContain("NPS CONTRIBUTION REFUND");
+  });
+  it("maps ICICI withdrawal/deposit columns to non-zero amounts, never the balance", () => {
+    const result = parseIcici(iciciAmountLayoutFixture);
+    expect(result.transactions).toHaveLength(2);
+    expect(result.transactions[0]).toMatchObject({ kind: "debit", amount: 1234.5, balance: 99999 });
+    expect(result.transactions[1]).toMatchObject({ kind: "credit", amount: 2500, balance: 102499 });
   });
   it("skips HDFC divider rows", () => {
     const result = parseHdfc(hdfcFixture);

@@ -9,8 +9,10 @@ const header = (value: Cell) => clean(value).toLowerCase().replace(/[^a-z0-9]/g,
 const number = (value: Cell): number | undefined => {
   if (typeof value === "number") return Number.isFinite(value) ? Math.abs(value) : undefined;
   const raw = clean(value);
-  if (!raw) return undefined;
-  const parsed = Number(raw.replace(/[₹,]/g, "").replace(/\(([^)]+)\)/, "-$1"));
+  if (!raw || /^(?:-|--|n\/?a)$/i.test(raw)) return 0;
+  const normalized = raw.replace(/^\((.*)\)$/, "-$1").replace(/[^0-9.+-]/g, "");
+  if (!/[0-9]/.test(normalized)) return 0;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) ? Math.abs(parsed) : undefined;
 };
 const date = (value: Cell): string | undefined => {
@@ -44,9 +46,12 @@ function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date
   const description = clean(row[columns.description]);
   const debit = columns.debit >= 0 ? number(row[columns.debit]) : undefined;
   const credit = columns.credit >= 0 ? number(row[columns.credit]) : undefined;
-  if (!when || !description || (!debit && !credit)) return undefined;
-  const kind: TransactionKind = credit ? "credit" : "debit";
-  const amount = credit ?? debit!;
+  const withdrawal = debit ?? 0;
+  const deposit = credit ?? 0;
+  if (!when || !description || (withdrawal <= 0 && deposit <= 0)) return undefined;
+  // Amount is always selected from the directional columns—not the balance.
+  const kind: TransactionKind = withdrawal > 0 ? "debit" : "credit";
+  const amount = withdrawal > 0 ? withdrawal : deposit;
   return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, amount, kind, balance: number(row[columns.balance]), sourceRow };
 }
 function parseRows(bank: Bank, rows: SheetRows, headerIndex: number, metadata: StatementMetadata, config: { date: string[]; description: string[]; debit: string[]; credit: string[]; balance: string[]; valueDate?: string[]; skip?: (row: Cell[]) => boolean }): ParseResult {
@@ -81,10 +86,16 @@ export function parseSbi(rows: SheetRows): ParseResult {
   return parseRows("SBI", rows, head, metadata, { date: ["txn date", "transactiondate", "date"], description: ["details", "description", "narration"], debit: ["debit", "withdrawal"], credit: ["credit", "deposit"], balance: ["balance"] });
 }
 export function parseIcici(rows: SheetRows): ParseResult {
-  const head = findHeader(rows, ["valuedate", "remarks"], 12);
+  const head = rows.findIndex(row => {
+    const labels = row.map(header);
+    return labels.some(label => label.includes("date"))
+      && labels.some(label => /remarks|narration|description|details/.test(label))
+      && labels.some(label => /withdrawal|debit/.test(label))
+      && labels.some(label => /deposit|credit/.test(label));
+  });
   const metadata = baseMetadata("ICICI", "OpTransactionHistory");
-  if (head === undefined) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
-  return parseRows("ICICI", rows, head, metadata, { date: ["transactiondate", "date"], valueDate: ["valuedate"], description: ["remarks", "narration"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"] });
+  if (head < 0) return noTransactions(metadata, "Statement headers were not found.", "HEADER_NOT_FOUND");
+  return parseRows("ICICI", rows, head, metadata, { date: ["transactiondate", "date"], valueDate: ["valuedate"], description: ["remarks", "narration", "description", "details"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"] });
 }
 export function parseHdfc(rows: SheetRows): ParseResult {
   const head = findHeader(rows, ["date", "narration"], 20);
