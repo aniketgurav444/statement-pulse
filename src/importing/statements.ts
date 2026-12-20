@@ -33,6 +33,8 @@ function sourceHash(bytes: ArrayBuffer) {
   return (hash >>> 0).toString(36);
 }
 const rowHash = (item: NormalizedTransaction) => [item.bank, item.date, item.kind, item.amount, item.description.trim().toLowerCase(), item.sourceRow].join("|");
+/** In-memory identity for duplicate rows uploaded during the current session. */
+export const sessionTransactionKey = (item: NormalizedTransaction) => [item.bank, item.date, item.reference?.trim().toLowerCase() || item.description.trim().toLowerCase(), item.kind, item.amount].join("|");
 
 export async function importStatementFile(file: File): Promise<FileImportResult> {
   try {

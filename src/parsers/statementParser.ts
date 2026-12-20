@@ -41,7 +41,7 @@ function findHeader(rows: SheetRows, required: string[], preferred?: number): nu
 function column(headers: Cell[], ...names: string[]) {
   return headers.findIndex(cell => names.some(name => header(cell).includes(name)));
 }
-function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date: number; description: number; debit: number; credit: number; balance: number; valueDate?: number }): NormalizedTransaction | undefined {
+function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date: number; description: number; debit: number; credit: number; balance: number; reference: number; valueDate?: number }): NormalizedTransaction | undefined {
   const when = date(row[columns.date]);
   const description = clean(row[columns.description]);
   const debit = columns.debit >= 0 ? number(row[columns.debit]) : undefined;
@@ -52,11 +52,11 @@ function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date
   // Amount is always selected from the directional columns—not the balance.
   const kind: TransactionKind = withdrawal > 0 ? "debit" : "credit";
   const amount = withdrawal > 0 ? withdrawal : deposit;
-  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, amount, kind, balance: number(row[columns.balance]), sourceRow };
+  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, amount, kind, balance: number(row[columns.balance]), reference: columns.reference >= 0 ? clean(row[columns.reference]) || undefined : undefined, sourceRow };
 }
 function parseRows(bank: Bank, rows: SheetRows, headerIndex: number, metadata: StatementMetadata, config: { date: string[]; description: string[]; debit: string[]; credit: string[]; balance: string[]; valueDate?: string[]; skip?: (row: Cell[]) => boolean }): ParseResult {
   const headings = rows[headerIndex];
-  const cols = { date: column(headings, ...config.date), description: column(headings, ...config.description), debit: column(headings, ...config.debit), credit: column(headings, ...config.credit), balance: column(headings, ...config.balance), valueDate: config.valueDate ? column(headings, ...config.valueDate) : undefined };
+  const cols = { date: column(headings, ...config.date), description: column(headings, ...config.description), debit: column(headings, ...config.debit), credit: column(headings, ...config.credit), balance: column(headings, ...config.balance), reference: column(headings, "ref", "cheque"), valueDate: config.valueDate ? column(headings, ...config.valueDate) : undefined };
   // Some SBI exports wrap long Details values onto following blank-date rows.
   // Fold those continuations before the single O(N) normalization pass.
   const dataRows = rows.slice(headerIndex + 1).map(row => [...row]);
