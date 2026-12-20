@@ -93,13 +93,25 @@ export function parseHdfc(rows: SheetRows): ParseResult {
   return parseRows("HDFC", rows, head, metadata, { date: ["date"], description: ["narration", "description"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"], skip: row => row.some(value => clean(value).startsWith("***")) });
 }
 export function parseSaraswat(rows: SheetRows): ParseResult {
-  const head = findHeader(rows, ["date"], 0);
+  const head = findSaraswatHeader(rows);
   const metadata = baseMetadata("SARASWAT", "dynamic");
   const accountRow = rows.find(row => /account\s*(holder|name|number)/i.test(clean(row[0])));
   if (accountRow) metadata.accountLabel = clean(accountRow[1]);
   if (head === undefined) return noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");
-  const result = parseRows("SARASWAT", rows, head, metadata, { date: ["date"], description: ["narration", "particular", "description", "details"], debit: ["withdrawal", "debit"], credit: ["deposit", "credit"], balance: ["balance"] });
+  const result = parseRows("SARASWAT", rows, head, metadata, { date: ["transactiondate", "trandate", "valuedate", "date"], description: ["narration", "particular", "remarks", "description", "details"], debit: ["withdrawal", "debit", "dr"], credit: ["deposit", "credit", "cr"], balance: ["balance"] });
   return result.transactions.length ? result : noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");
+}
+function findSaraswatHeader(rows: SheetRows): number | undefined {
+  const isOneOf = (value: string, terms: string[]) => terms.some(term => value === term || value.includes(term));
+  const index = rows.findIndex(row => {
+    const labels = row.map(header);
+    const hasDate = labels.some(label => isOneOf(label, ["date", "trandate", "transactiondate", "valuedate"]));
+    const hasDescription = labels.some(label => isOneOf(label, ["particular", "narration", "remarks", "description", "details"]));
+    const hasDebit = labels.some(label => isOneOf(label, ["debit", "withdrawal", "dr"]));
+    const hasCredit = labels.some(label => isOneOf(label, ["credit", "deposit", "cr"]));
+    return hasDate && hasDescription && hasDebit && hasCredit;
+  });
+  return index < 0 ? undefined : index;
 }
 function baseMetadata(bank: Bank, sourceSheet: string): StatementMetadata { return { bank, sourceSheet, importedAt: new Date(0).toISOString(), rowCount: 0 }; }
 function noTransactions(metadata: StatementMetadata, message: string, code: "NO_TRANSACTIONS" | "HEADER_NOT_FOUND"): ParseResult { return { metadata, transactions: [], warnings: [{ code, message }] }; }
@@ -110,10 +122,22 @@ export function worksheetRows(workbook: XLSX.WorkBook, sheetName: string): Sheet
   return XLSX.utils.sheet_to_json<Cell[]>(sheet, { header: 1, defval: "", raw: true });
 }
 export function parseWorkbook(bank: Exclude<Bank, "UNKNOWN">, workbook: XLSX.WorkBook): ParseResult {
+  if (bank === "SARASWAT") return parseSaraswatWorkbook(workbook);
   const sheets: Record<Exclude<Bank, "UNKNOWN">, string> = {
     SBI: workbook.SheetNames.find(name => /^sheet\d*$/i.test(name)) ?? "sheet",
     ICICI: "OpTransactionHistory", HDFC: "Sheet 1", SARASWAT: workbook.SheetNames[0] ?? ""
   };
   const rows = worksheetRows(workbook, sheets[bank]);
   return ({ SBI: parseSbi, ICICI: parseIcici, HDFC: parseHdfc, SARASWAT: parseSaraswat }[bank])(rows);
+}
+
+/** Searches every Saraswat worksheet so summary tabs never hide an operative ledger. */
+function parseSaraswatWorkbook(workbook: XLSX.WorkBook): ParseResult {
+  const results = workbook.SheetNames.map(name => ({ name, result: parseSaraswat(worksheetRows(workbook, name)) }));
+  const transactionSheets = results.filter(entry => entry.result.transactions.length > 0);
+  const metadata = baseMetadata("SARASWAT", transactionSheets.map(entry => entry.name).join(", ") || workbook.SheetNames.join(", "));
+  const label = results.map(entry => entry.result.metadata.accountLabel).find(Boolean);
+  if (label) metadata.accountLabel = label;
+  const transactions = transactionSheets.flatMap(entry => entry.result.transactions);
+  return transactions.length ? { metadata: { ...metadata, rowCount: transactions.length }, transactions, warnings: [] } : noTransactions(metadata, "No transactions in export", "NO_TRANSACTIONS");
 }

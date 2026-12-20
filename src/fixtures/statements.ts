@@ -35,3 +35,11 @@ export const saraswatMetadataOnlyFixture: SheetRows = [
   ["Opening balance", "10000"],
   ["Closing balance", "10000"]
 ];
+export const saraswatOperativeLayoutFixture: SheetRows = [
+  ["Saraswat Bank", "Operative account statement"],
+  ["", "", "", "", "", ""],
+  ["", "Tran Date", "Particulars / Narration", "Dr", "Cr", "Balance"],
+  ["", 46300, "UPI/DR/DEMO FOOD", 450, "", 9550],
+  ["", "14-10-2026", "SALARY CREDIT", "", 50000, 59550],
+  ["", "***", "Page divider", "", "", ""]
+];
