@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, filterCategoryBreakdown, projectMandates, taxTags } from "./analysis";
+import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, extractBillingMonth, filterCategoryBreakdown, projectMandates, taxTags } from "./analysis";
 import type { NormalizedTransaction } from "../types/transaction";
 
 const tx = (id: string, bank: NormalizedTransaction["bank"], date: string, kind: NormalizedTransaction["kind"], amount: number, description: string, balance?: number): NormalizedTransaction => ({ id, bank, date, kind, amount, description, sourceRow: 1, balance });
 
 describe("local analysis engine", () => {
+  it("recognizes bill notes and preserves ATM withdrawals as outflow", () => {
+    expect(extractBillingMonth("UPI to person dec wifi")).toBe("December");
+    expect(categorize(tx("w", "SBI", "2026-12-01", "debit", 500, "UPI person dec wifi")).category).toBe("Bills");
+    const atm = tx("a", "SBI", "2026-12-01", "debit", 500, "ATM CASH WDL UPI");
+    expect(categorize(atm).category).toBe("ATM Cash Withdrawals");
+    expect(deduplicateSelfTransfers([atm, tx("b", "ICICI", "2026-12-01", "credit", 500, "UPI TRANSFER")]).matches).toHaveLength(0);
+  });
   it("deduplicates cross-bank UPI hops with date buckets", () => {
     const output = deduplicateSelfTransfers([tx("out", "SBI", "2025-05-02", "debit", 5000, "UPI SELF TRANSFER"), tx("in", "ICICI", "2025-05-03", "credit", 5000, "UPI/SELF/TRANSFER")]);
     expect(output.matches).toHaveLength(1); expect(output.excludedTransactionIds).toEqual(new Set(["out", "in"]));

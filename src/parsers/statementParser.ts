@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { extractBillingMonth } from "../engine/analysis";
 import type { Bank, NormalizedTransaction, ParseResult, StatementMetadata, TransactionKind } from "../types/transaction";
 
 type Cell = string | number | Date | null | undefined;
@@ -52,7 +53,7 @@ function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date
   // Amount is always selected from the directional columns—not the balance.
   const kind: TransactionKind = withdrawal > 0 ? "debit" : "credit";
   const amount = withdrawal > 0 ? withdrawal : deposit;
-  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, amount, kind, balance: number(row[columns.balance]), reference: columns.reference >= 0 ? clean(row[columns.reference]) || undefined : undefined, sourceRow };
+  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, billingMonth: extractBillingMonth(description), amount, kind, balance: number(row[columns.balance]), reference: columns.reference >= 0 ? clean(row[columns.reference]) || undefined : undefined, sourceRow };
 }
 function parseRows(bank: Bank, rows: SheetRows, headerIndex: number, metadata: StatementMetadata, config: { date: string[]; description: string[]; debit: string[]; credit: string[]; balance: string[]; valueDate?: string[]; skip?: (row: Cell[]) => boolean }): ParseResult {
   const headings = rows[headerIndex];

@@ -20,7 +20,7 @@ export function deduplicateSelfTransfers(transactions: NormalizedTransaction[]):
   const matches: TransferMatch[] = [];
   const excludedTransactionIds = new Set<string>();
   for (const debit of transactions) {
-    if (debit.kind !== "debit" || excludedTransactionIds.has(debit.id)) continue;
+    if (debit.kind !== "debit" || excludedTransactionIds.has(debit.id) || /\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/i.test(debit.description)) continue;
     const text = upper(debit);
     if (!/(UPI|TRANSFER|SELF|IMPS|NEFT)/.test(text)) continue;
     for (const delta of [0, -1, 1]) {
@@ -33,13 +33,20 @@ export function deduplicateSelfTransfers(transactions: NormalizedTransaction[]):
 }
 
 export interface CategorizedTransaction { transaction: NormalizedTransaction; category: Category; isRefundOrReversal: boolean; }
+export function extractBillingMonth(description: string): string | undefined {
+  const match = description.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i);
+  if (!match) return undefined;
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  return months.find(month => month.toLowerCase().startsWith(match[1].slice(0, 3).toLowerCase()));
+}
 export function categorize(transaction: NormalizedTransaction): CategorizedTransaction {
   const text = upper(transaction);
   const isRefundOrReversal = /(REFUND|REVERSAL|REVERSED|CHARGEBACK)/.test(text);
   const category: Category =
     /(NACH|ACH|CMP).*EMI|\bEMI\b/.test(text) ? "Fund Transfers & Withdrawals" :
     /(FLIGHT|HOTEL|IRCTC|UBER|OLA|MAKEMYTRIP|TRAVEL)/.test(text) ? "Travel & Hospitality" :
-    /(ELECTRIC|WATER|GAS|PROPERTY TAX|MUNICIPAL|RECHARGE|BROADBAND|WI[ -]?FI|MOBILE BILL)/.test(text) ? "Bills" :
+    /(ELECTRIC|WATER|GAS|PROPERTY TAX|MUNICIPAL|RECHARGE|BROADBAND|INTERNET|WI[ -]?FI|RENT|MOBILE BILL)/.test(text) ? "Bills" :
+    /\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/.test(text) ? "ATM Cash Withdrawals" :
     /(ATM|CASH WITHDRAWAL|UPI|IMPS|NEFT|RTGS|TRANSFER)/.test(text) ? "Fund Transfers & Withdrawals" :
     /(SWIGGY|ZOMATO|RESTAURANT|CAFE|FOOD)/.test(text) ? "Food & Dining" :
     /(AMAZON|FLIPKART|MYNTRA|SHOPPING|MALL|RETAIL)/.test(text) ? "Shopping (Online & Offline)" :
