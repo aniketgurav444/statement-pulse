@@ -2,13 +2,23 @@ import { expect, it } from 'vitest';
 import { investmentSummary } from './investments';
 import type { NormalizedTransaction } from '../types/transaction';
 
-it('separates a matched FD principal and interest from active investment spending', () => {
-  const base = { bank: 'SBI', sourceRow: 1 } as const;
-  const rows: NormalizedTransaction[] = [
-    { ...base, id: 'a', date: '2025-01-01', description: 'FD THROUGH MOBILE', kind: 'debit', amount: 10000 },
-    { ...base, id: 'b', date: '2026-01-01', description: 'FD MATURITY', kind: 'credit', amount: 11000 },
-  ];
-  const result = investmentSummary(rows);
-  expect(result).toMatchObject({ gross: 10000, active: 0, completed: 10000, interest: 1000 });
-  expect(result.active + result.completed).toBe(result.gross);
+const row = (id: string, description: string, kind: 'debit' | 'credit', amount: number): NormalizedTransaction => ({ id, description, kind, amount, date: '2025-01-01', bank: 'HDFC', sourceRow: 1 });
+
+it('nets pooled FD bookings and redemption principal while separating interest', () => {
+  const result = investmentSummary([
+    row('1', 'FD THROUGH MOBILE', 'debit', 10000),
+    row('2', 'FD THROUGH MOBILE', 'debit', 5000),
+    row('3', 'PRIN AND INT AUTO_REDEEM', 'credit', 6000),
+    row('4', 'IB FD PREMAT PRINCIPAL', 'credit', 4000),
+    row('5', 'IB FD PREMAT INT PAID', 'credit', 350),
+    row('6', 'INTEREST CREDIT', 'credit', 150),
+    row('7', 'NPS CONTRIBUTION', 'debit', 1000),
+    row('8', 'NPS REFUND', 'credit', 400),
+  ]);
+  expect(result).toMatchObject({ fdPrincipalDebits: 15000, fdPrincipalCredits: 10000, completed: 10000, interest: 500, active: 5600, priorPeriodCredits: 0 });
+});
+
+it('surfaces principal credits in excess of current window bookings', () => {
+  const result = investmentSummary([row('1', 'FIRDFTFRREF', 'credit', 12000), row('2', 'FD THROUGH MOBILE', 'debit', 2000)]);
+  expect(result).toMatchObject({ active: 0, completed: 12000, priorPeriodCredits: 10000 });
 });
