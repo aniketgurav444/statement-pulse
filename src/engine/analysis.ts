@@ -43,8 +43,8 @@ export function categorize(transaction: NormalizedTransaction): CategorizedTrans
   const text = upper(transaction);
   const isRefundOrReversal = /(REFUND|REVERSAL|REVERSED|CHARGEBACK)/.test(text);
   const category: Category =
-    /(NACH|ACH|CMP).*EMI|\bEMI\b/.test(text) ? "Fund Transfers & Withdrawals" :
     /\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/.test(text) ? "ATM Cash Withdrawals" :
+    /(NACH|ACH|CMP).*EMI|\bEMI\b/.test(text) ? "Fund Transfers & Withdrawals" :
     /(ELECTRIC|WATER|GAS|PROPERTY TAX|MUNICIPAL|RECHARGE|BROADBAND|INTERNET|WI[ -]?FI|RENT|MOBILE BILL)/.test(text) ? "Bills" :
     /(FLIGHT|HOTEL|IRCTC|UBER|OLA|MAKEMYTRIP|TRAVEL)/.test(text) ? "Travel & Hospitality" :
     /(ATM|CASH WITHDRAWAL|UPI|IMPS|NEFT|RTGS|TRANSFER)/.test(text) ? "Fund Transfers & Withdrawals" :
