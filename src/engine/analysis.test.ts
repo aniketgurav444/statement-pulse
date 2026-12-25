@@ -35,6 +35,22 @@ describe("local analysis engine", () => {
     expect(projected.dues.map(item => item.dueDate)).toEqual(["2025-06-05", "2025-07-05"]);
     expect(projected.alerts).toHaveLength(2);
   });
+  it("detects recurring finance and insurance mandates while excluding one-off noise", () => {
+    const values = [
+      tx("l1", "HDFC", "2026-10-03", "debit", 30000, "NACH L&T FINANCE HOME LOAN"),
+      tx("l2", "HDFC", "2026-11-03", "debit", 30000, "NACH L&T FINANCE HOME LOAN"),
+      tx("i1", "SBI", "2026-10-12", "debit", 1000, "CMP MANDATE ICICI PRUDENTIAL HIS"),
+      tx("i2", "SBI", "2026-11-12", "debit", 1000, "CMP MANDATE ICICI PRUDENTIAL HIS"),
+      tx("i3", "SBI", "2026-11-13", "debit", 1000, "CMP MANDATE ICICI PRUDENTIAL HIS"),
+      tx("n1", "SBI", "2026-11-14", "debit", 50, "UPI SMALL SHOP"),
+      tx("n2", "SBI", "2026-11-15", "debit", 59, "UPI OTHER SHOP"),
+      tx("n3", "SBI", "2026-11-16", "debit", 590, "ONE OFF PAYMENT"),
+    ];
+    const result = detectRecurringMandates(values);
+    expect(result.map(item => item.description)).toEqual(["L&T Finance home loan EMI", "ICICI Prudential / HIS insurance premium"]);
+    expect(result[1].sourceIds).toHaveLength(2);
+    expect(projectMandates(result, "2026-11-20", 30).dues.map(due => due.amount)).toEqual([30000, 1000]);
+  });
   it("limits an upcoming schedule to its 1-month projection window", () => {
     const mandates = [{ description: "EMI", amount: 1000, dayOfMonth: 14, sourceIds: ["e"] }];
     expect(projectMandates(mandates, "2027-01-15", 30).dues.map(due => due.dueDate)).toEqual(["2027-02-14"]);
