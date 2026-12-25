@@ -31,27 +31,54 @@ export function validateGoal(input: Record<string, unknown>, id: string): { goal
   return errors.length ? { errors } : { errors, goal: { id, name, start_date, end_date, total_goal_amount, saving_type, debit_type, custom_interval_days, current_saved_amount, statement_ref_notes: String(input.statement_ref_notes ?? "").trim() } };
 }
 export function parseGoalWorkbook(bytes: ArrayBuffer | Uint8Array): { goals: Goal[]; errors: GoalImportError[] } {
-  const book = XLSX.read(bytes, { type: "array" }); const sheet = book.Sheets[book.SheetNames[0]];
-  if (!sheet) return { goals: [], errors: [{ row: 1, message: "Workbook is empty" }] };
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: true });
-  const headers = (rows[0] ?? []).map(value => String(value).trim().toLowerCase());
+  const book = XLSX.read(bytes, { type: "array" });
+  const isComment = (row: unknown[]) => String(row.find(value => String(value ?? "").trim() !== "") ?? "").trim().startsWith("#");
+  const isBlank = (row: unknown[]) => row.every(value => String(value ?? "").trim() === "");
+  const sheets = book.SheetNames.filter(name => !/guide/i.test(name));
+  const candidates = sheets.map(name => {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name], { header: 1, defval: "", raw: true, blankrows: true });
+    const headerIndex = rows.findIndex(row => !isBlank(row) && !isComment(row));
+    const headers = (rows[headerIndex] ?? []).map(value => String(value).replace(/^\uFEFF/, "").trim().toLowerCase());
+    return { name, rows, headerIndex, headers };
+  });
+  const match = (candidate: typeof candidates[number]) => goalColumns.every(column => candidate.headers.includes(column));
+  const selected = candidates.find(candidate => candidate.name.toLowerCase() === "goals" && match(candidate)) ?? candidates.find(match) ?? candidates.find(candidate => candidate.name.toLowerCase() === "goals") ?? candidates[0];
+  if (!selected) return { goals: [], errors: [{ row: 1, message: "No goals sheet found" }] };
+  const { rows, headerIndex, headers } = selected;
   const missing = goalColumns.filter(column => !headers.includes(column));
-  if (missing.length) return { goals: [], errors: [{ row: 1, message: `Missing columns: ${missing.join(", ")}` }] };
+  if (missing.length) return { goals: [], errors: [{ row: Math.max(1, headerIndex + 1), message: `Missing columns: ${missing.join(", ")}` }] };
   const goals: Goal[] = []; const errors: GoalImportError[] = [];
-  rows.slice(1).forEach((row, index) => {
-    if (row.every(value => String(value ?? "").trim() === "")) return;
+  rows.slice(headerIndex + 1).forEach((row, index) => {
+    if (isBlank(row) || isComment(row)) return;
     const values = Object.fromEntries(goalColumns.map(column => [column, row[headers.indexOf(column)]]));
     const result = validateGoal(values, `import-${Date.now()}-${index}`);
-    if (result.goal) goals.push(result.goal); else errors.push({ row: index + 2, message: result.errors.join("; ") });
+    if (result.goal) goals.push(result.goal); else errors.push({ row: headerIndex + index + 2, message: result.errors.join("; ") });
   });
   return { goals, errors };
 }
 export function goalTemplate(format: "csv" | "xlsx", goals: Goal[] = []): Blob {
   // Text beginning with a formula marker is escaped for safe opening in spreadsheet apps.
   const safe = (value: unknown) => typeof value === "string" && /^[\s]*[=+@\-]/.test(value) ? `'${value}` : value ?? "";
-  const rows = [[...goalColumns], ...goals.map(goal => goalColumns.map(column => safe(goal[column])))];
+  const examples = format === "xlsx" && goals.length === 0 ? [
+    ["# SAMPLE — replace this name to import", "2027-01-01", "2027-12-31", 120000, "FD", "monthly", "", 10000, "HOME-FUND"],
+    ["# SAMPLE — replace this name to import", "2027-01-01", "2027-06-30", 30000, "CUSTOM", "custom", 14, 0, "SAVINGS-123"],
+  ] : [];
+  const rows = [[...goalColumns], ...examples, ...goals.map(goal => goalColumns.map(column => safe(goal[column])))];
   const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Goals");
   if (format === "csv") return new Blob([XLSX.utils.sheet_to_csv(workbook.Sheets.Goals)], { type: "text/csv;charset=utf-8" });
+  const guide = [
+    ["Column", "Required?", "Allowed values / instructions"],
+    ["name", "Required", "Goal name. Rows starting with # are ignored; replace sample names to import them."],
+    ["start_date", "Required", "ISO date YYYY-MM-DD (e.g. 2027-01-01)."],
+    ["end_date", "Required", "ISO date YYYY-MM-DD; on or after start_date."],
+    ["total_goal_amount", "Required", "Positive number; no currency symbol or thousands separators."],
+    ["saving_type", "Required", "FD, RD, MF, FUND, CUSTOM (case-insensitive)."],
+    ["debit_type", "Required", "daily, weekly, monthly, quarterly, yearly, onetime, custom (case-insensitive)."],
+    ["custom_interval_days", "Required for custom cadence", "Positive whole number of days when debit_type is custom; otherwise leave blank."],
+    ["current_saved_amount", "Optional", "Non-negative number; blank means zero."],
+    ["statement_ref_notes", "Optional", "Case-insensitive substring to match statement narrations or references, e.g. HOME-FUND or RD-123."],
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(guide), "Guide_Allowed_Values");
   return new Blob([XLSX.write(workbook, { type: "array", bookType: "xlsx" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 export function matchedGoalTransactions(goal: Goal, transactions: NormalizedTransaction[]): NormalizedTransaction[] {
