@@ -1,5 +1,29 @@
 import { categorize } from "./analysis";
-import type { NormalizedTransaction } from "../types/transaction";
+import { investmentSummary } from "./investments";
+import type { Category, NormalizedTransaction } from "../types/transaction";
+
+/** Category weights for the chart: investment bookings are replaced by the
+ * same net amount used by the Active Investments KPI. */
+export function spendCategories(rows: NormalizedTransaction[]): { name: Category; value: number }[] {
+  const totals = new Map<Category, number>();
+  for (const row of rows) {
+    if (row.kind !== "debit" || !Number.isFinite(row.amount) || row.amount <= 0) continue;
+    const category = categorize(row).category;
+    if (category !== "Investments") totals.set(category, (totals.get(category) ?? 0) + row.amount);
+  }
+  const active = investmentSummary(rows).active;
+  if (active > 0) totals.set("Investments", active);
+  return Array.from(totals, ([name, value]) => ({ name, value }));
+}
+
+export function formatSpendPercentage(amount: number, total: number): string {
+  if (!(amount > 0)) return "0%";
+  if (!(total > 0)) return "—";
+  const percentage = amount / total * 100;
+  if (percentage < 0.05) return "<0.1%";
+  if (percentage < 1) return `${percentage.toFixed(1)}%`;
+  return `${Math.round(percentage)}%`;
+}
 
 const knownMerchants: Array<[RegExp, string]> = [
   [/SWIGGY/, "Swiggy"], [/ZOMATO/, "Zomato"], [/AMAZON/, "Amazon"], [/FLIPKART/, "Flipkart"],
