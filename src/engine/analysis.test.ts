@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, extractBillingMonth, filterCategoryBreakdown, projectMandates, taxTags } from "./analysis";
+import { categorize, deduplicateSelfTransfers, detectEarlyMonthIncome, detectRecurringMandates, extractBillingMonth, filterBreakdownRange, filterCategoryBreakdown, projectMandates, taxTags } from "./analysis";
 import type { NormalizedTransaction } from "../types/transaction";
 
 const tx = (id: string, bank: NormalizedTransaction["bank"], date: string, kind: NormalizedTransaction["kind"], amount: number, description: string, balance?: number): NormalizedTransaction => ({ id, bank, date, kind, amount, description, sourceRow: 1, balance });
 
 describe("local analysis engine", () => {
+  it("filters KPI rows by account and inclusive custom dates", () => {
+    const rows = [tx("a", "SBI", "2026-12-10", "debit", 500, "ATM CASH WDL"), tx("b", "HDFC", "2026-12-11", "credit", 900, "SALARY"), tx("c", "SBI", "2026-12-12", "credit", 800, "SALARY")];
+    expect(filterBreakdownRange(rows, { range: "custom", now: "2026-12-20", start: "2026-12-10", end: "2026-12-11", bank: "SBI" }).map(row => row.id)).toEqual(["a"]);
+  });
   it("recognizes bill notes and preserves ATM withdrawals as outflow", () => {
     expect(extractBillingMonth("UPI to person dec wifi")).toBe("December");
     expect(categorize(tx("w", "SBI", "2026-12-01", "debit", 500, "UPI person dec wifi")).category).toBe("Bills");

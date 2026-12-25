@@ -5,6 +5,10 @@ const fdRedemption = /PRIN\s+AND\s+INT\s+AUTO[_\s-]*REDEEM|IB\s+FD\s+PREMAT\s+PR
 const interestCredit = /INTEREST\s+(?:CREDIT|PAID)|\bINT\s+PAID\b/i;
 const retirement = /\bNPS\b|\bPF\b|PROVIDENT\s+FUND/i;
 const reversal = /REFUND|REVERSAL|REVERSED|WITHDRAWAL/i;
+export function isInvestmentRow(t: NormalizedTransaction): boolean {
+  return (t.kind === 'debit' && (fdBooking.test(t.description) || retirement.test(t.description))) ||
+    (t.kind === 'credit' && (fdRedemption.test(t.description) || interestCredit.test(t.description) || (retirement.test(t.description) && reversal.test(t.description))));
+}
 
 /** Totals for the supplied account and date window. Combined principal/interest
  * credits remain principal unless separately identified; no interest is invented. */

@@ -94,14 +94,16 @@ export function projectMandates(mandates: RecurringMandate[], from: string, days
 }
 
 /** Local date filtering used by the category drill-down; end bounds are inclusive. */
-export function filterCategoryBreakdown(transactions: NormalizedTransaction[], options: CategoryBreakdownOptions): NormalizedTransaction[] {
+export function filterBreakdownRange(transactions: NormalizedTransaction[], options: Omit<CategoryBreakdownOptions, "category">): NormalizedTransaction[] {
   const now = asDate(options.now); const start = new Date(now); const end = options.range === "custom" ? options.end : options.now;
-  if (options.range === "day") start.setUTCDate(start.getUTCDate() - 1);
-  if (options.range === "week") start.setUTCDate(start.getUTCDate() - 7);
+  if (options.range === "week") start.setUTCDate(start.getUTCDate() - 6);
   if (options.range === "month") start.setUTCMonth(start.getUTCMonth() - 1);
   if (options.range === "year") start.setUTCFullYear(start.getUTCFullYear() - 1);
   const from = options.range === "custom" ? options.start : start.toISOString().slice(0, 10);
-  return transactions.filter(item => item.kind === "debit" && categorize(item).category === options.category && (options.bank === undefined || options.bank === "ALL" || item.bank === options.bank) && item.date >= (from ?? "") && item.date <= (end ?? options.now)).sort((a, b) => b.date.localeCompare(a.date));
+  return transactions.filter(item => (options.bank === undefined || options.bank === "ALL" || item.bank === options.bank) && item.date >= (from ?? "") && item.date <= (end ?? options.now)).sort((a, b) => b.date.localeCompare(a.date));
+}
+export function filterCategoryBreakdown(transactions: NormalizedTransaction[], options: CategoryBreakdownOptions): NormalizedTransaction[] {
+  return filterBreakdownRange(transactions, options).filter(item => item.kind === "debit" && categorize(item).category === options.category);
 }
 
 export function taxTags(transaction: NormalizedTransaction): TaxTag[] {
