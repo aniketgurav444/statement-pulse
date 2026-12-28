@@ -13,6 +13,8 @@ export interface NormalizedTransaction {
   sourceFileId?: string;
   sourceFileName?: string;
   sourceAccountKey?: string;
+  /** Last four account digits only, kept in memory for distinguishing accounts. */
+  sourceAccountSuffix?: string;
   sourceHasBalance?: boolean;
   date: string; // ISO calendar date, YYYY-MM-DD
   valueDate?: string;

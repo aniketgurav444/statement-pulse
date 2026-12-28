@@ -1,17 +1,7 @@
 import { accountGroupKey } from "./accountBalances";
 import type { Bank, NormalizedTransaction } from "../types/transaction";
 
-export interface SessionAccountOption { value: string; label: string; }
-
-/** Keep bank-wide filters distinct from the individual accounts they include. */
-export function groupSessionAccountOptions(options: SessionAccountOption[]) {
-  const unique = [...new Map(options.map(option => [option.value, option])).values()];
-  return {
-    all: unique.find(option => option.value === "ALL"),
-    banks: unique.filter(option => option.value !== "ALL" && !option.value.startsWith("account:")),
-    accounts: unique.filter(option => option.value.startsWith("account:")),
-  };
-}
+export interface SessionAccountOption { value: string; label: string; group?: string; }
 
 const bankNames: Partial<Record<Bank, string>> = {
   SBI: "SBI", ICICI: "ICICI", HDFC: "HDFC", SARASWAT: "Saraswat",
@@ -21,26 +11,54 @@ const bankNames: Partial<Record<Bank, string>> = {
   CSB: "CSB Bank", SVC: "SVC Bank", UNKNOWN: "Other / mapped",
 };
 
-/** Build choices from imported rows only; duplicate files for an identified
- * account share one option. Labels never include account numbers or keys. */
+/** One choice per identified account or unidentified statement, including
+ * rows without file metadata (such as the synthetic demo). */
 export function sessionAccountOptions(rows: NormalizedTransaction[]): SessionAccountOption[] {
-  const banks = new Map<Bank, SessionAccountOption>();
-  const accounts = new Map<string, SessionAccountOption>();
-  const counts = new Map<Bank, number>();
+  const registry = new Map<string, NormalizedTransaction>();
   for (const row of rows) {
-    if (!banks.has(row.bank)) banks.set(row.bank, { value: row.bank, label: bankNames[row.bank] ?? row.bank });
-    if (!row.sourceFileId) continue;
     const key = accountGroupKey(row);
-    if (accounts.has(key)) continue;
+    const previous = registry.get(key);
+    if (!previous || (!previous.sourceAccountSuffix && row.sourceAccountSuffix)) registry.set(key, row);
+  }
+  const suffixCounts = new Map<string, number>();
+  for (const row of registry.values()) {
+    if (/^\d{4}$/.test(row.sourceAccountSuffix ?? "")) {
+      const id = `${row.bank}|${row.sourceAccountSuffix}`;
+      suffixCounts.set(id, (suffixCounts.get(id) ?? 0) + 1);
+    }
+  }
+  const counts = new Map<Bank, number>();
+  const options: SessionAccountOption[] = [{ value: "ALL", label: "All Accounts" }];
+  for (const [key, row] of registry) {
     const number = (counts.get(row.bank) ?? 0) + 1;
     counts.set(row.bank, number);
-    const name = row.sourceBankName || bankNames[row.bank] || row.bank;
-    accounts.set(key, { value: `account:${key}`, label: `${name} · ${row.sourceAccountKey ? `account ${number}` : `statement ${number}`}` });
+    const group = bankNames[row.bank] ?? row.bank;
+    const name = row.sourceBankName || group;
+    const suffix = /^\d{4}$/.test(row.sourceAccountSuffix ?? "") ? row.sourceAccountSuffix : undefined;
+    const fallback = `${row.sourceAccountKey ? "account" : "statement"} ${number}`;
+    const detail = suffix ? `••${suffix}${(suffixCounts.get(`${row.bank}|${suffix}`) ?? 0) > 1 ? ` (${fallback})` : ""}` : fallback;
+    options.push({ value: `account:${key}`, label: `${name} · ${detail}`, group });
   }
-  return [{ value: "ALL", label: "All Accounts" }, ...banks.values(), ...accounts.values()];
+  return options;
+}
+
+export function groupSessionAccountOptions(options: SessionAccountOption[]) {
+  const groups = new Map<string, SessionAccountOption[]>();
+  const seen = new Set<string>();
+  let all: SessionAccountOption | undefined;
+  for (const option of options) {
+    if (seen.has(option.value)) continue;
+    seen.add(option.value);
+    if (option.value === "ALL") { all = option; continue; }
+    const group = option.group ?? "Other / mapped";
+    const entries = groups.get(group) ?? [];
+    entries.push(option);
+    groups.set(group, entries);
+  }
+  return { all, groups: [...groups].map(([label, entries]) => ({ label, options: entries })) };
 }
 
 export function sessionAccountLabel(row: NormalizedTransaction, options: SessionAccountOption[]): string {
   const value = `account:${accountGroupKey(row)}`;
-  return options.find(option => option.value === value)?.label ?? options.find(option => option.value === row.bank)?.label ?? (row.bank === "UNKNOWN" ? "Other / mapped" : row.bank);
+  return options.find(option => option.value === value)?.label ?? (bankNames[row.bank] ?? row.bank);
 }

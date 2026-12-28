@@ -93,7 +93,15 @@ describe("profile detection and mapping", () => {
     expect(a.transactions[0].sourceAccountKey).toBeTruthy();
     expect(a.transactions[0].sourceAccountKey).toBe(b.transactions[0].sourceAccountKey);
     expect(a.transactions[0].sourceAccountKey).not.toContain("987654321098");
+    expect(a.transactions[0].sourceAccountSuffix).toBe("1098");
     expect(a.profileStatus).toBe("Header drift");
+  });
+  it("retains only the last four digits from a masked account preamble", async () => {
+    const rows = [["IDBI Bank"], ["Account Number", "XXXX6809"], header, ["01/02/2026", "Synthetic", 20, "", 980]];
+    const bytes = XLSX.write(bookWith(rows), { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    const result = await importStatementFile({ name: "masked.xlsx", arrayBuffer: async () => bytes } as File);
+    expect(result.transactions[0].sourceAccountSuffix).toBe("6809");
+    expect(result.transactions[0].sourceAccountKey).toBeUndefined();
   });
   it("preserves preamble bank and IFSC in mapped CSV exports", async () => {
     const rows = [["Indian Bank"], ["IFSC", "IDIB000S010"], ["Posted", "Payee", "Amount", "Balance"], ["01/02/2026", "Synthetic Shop", -20, "980.000CR"]];
