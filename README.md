@@ -23,7 +23,7 @@ The build performs TypeScript checks and writes the production files to `dist/`.
 
 ## How to use
 
-1. **Try the demo.** Select **Load Synthetic Demo Data** to explore the dashboard without a bank statement. The demo replaces the current session's imported data.
+1. **Try the demo.** The dashboard opens with labeled synthetic demo data. Select **Load Synthetic Demo Data** to reload it; this replaces the current session's imported data. Your first successful statement import replaces the demo.
 2. **Import statements.** Drag and drop or choose one or more `.xls`, `.xlsx`, `.csv`, or delimited `.txt` files. Files are read in your browser. Review each file's status, overlap warning, balance warning, or masked layout diagnostics. If a layout is not recognized, use the column mapper to select the sheet, fields, and date order.
 3. **Choose a scope.** Use **Account** to select all accounts or an imported account/statement, and **Timeframe** for All Time, Last 30 Days, or This Month. The dashboard shows cashflow, current balance where available, and investment summaries. Click a KPI or category for a date-range breakdown.
 4. **Explore spending.** Switch between **Categories** and **Transactions** to see the spending breakdown, search transactions, inspect categorization reasons and narration variants, and make session-only category or pattern-rule overrides. Rules can be imported or exported as JSON; the Transactions view can export a cleaned CSV of the current filtered rows.
