@@ -18,7 +18,7 @@ export function extractNarrationFields(description: string): NarrationFields {
 export function classifyTransaction(transaction: NormalizedTransaction): Classification {
   const text = transaction.description.toUpperCase(); const fields = extractNarrationFields(text);
   const result = (category: Category, reason: string, confidence: "high" | "low" = "high"): Classification => ({ category, reason, confidence, fields });
-  if (transaction.category && categories.includes(transaction.category)) return result(transaction.category, "Manual override");
+  if (transaction.category && categories.includes(transaction.category)) return result(transaction.category, transaction.categoryRule ? `Pattern rule: ${transaction.categoryRule}` : "Manual override");
   if (/\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/.test(text)) return result("ATM Cash Withdrawals", "ATM / cash withdrawal");
   if (/BLINKIT|ZEPTO|SWIGGY\s*INSTAMART|BIG\s*BASKET/.test(text)) return result("Food & Groceries", "Grocery / delivery merchant");
   if (/SWIGGY|ZOMATO|RESTAURANT|CAFE|FOOD/.test(text)) return result("Food & Dining", "Food / dining merchant");

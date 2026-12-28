@@ -18,6 +18,12 @@ export const bankProfiles: BankProfile[] = [
   { bank: "CSB", label: "CSB Bank", ifsc: ["CSBK"], names: /\b(?:CSB|CATHOLIC\s+SYRIAN)\s+BANK\b/i, dateOrder: "DMY" },
   { bank: "SVC", label: "SVC Bank", ifsc: ["SVCB"], names: /\b(?:SVC|SHAMRAO\s+VITHAL)\s+(?:CO.?OPERATIVE\s+)?BANK\b/i, dateOrder: "DMY" },
 ];
+/** Secondary, unverified layouts. They never supersede the four established parsers. */
+export const secondaryBankProfiles: BankProfile[] = [
+  ...bankProfiles,
+  { bank: "IDBI", label: "IDBI Bank", ifsc: ["IBKL"], names: /\bIDBI\s+BANK\b/i, dateOrder: "DMY" },
+  { bank: "HDFC", label: "HDFC delimited text", ifsc: ["HDFC"], names: /\bHDFC\s+BANK\b/i, dateOrder: "DMY" },
+];
 export interface ColumnMapping { sheet: string; headerRow: number; date: number; narration: number; debit?: number; credit?: number; amount?: number; direction?: number; balance?: number; reference?: number; dateOrder: DateOrder; }
 const normalized = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function column(row: unknown[], patterns: RegExp[]): number | undefined { const index = row.findIndex(value => patterns.some(pattern => pattern.test(normalized(value)))); return index < 0 ? undefined : index; }
@@ -34,18 +40,18 @@ export function detectColumnMapping(rows: SheetRows, sheet: string): ColumnMappi
   }
   return undefined;
 }
-export function detectProfile(workbook: XLSX.WorkBook): BankProfile | undefined {
+export function detectProfile(workbook: XLSX.WorkBook, profiles: BankProfile[] = bankProfiles): BankProfile | undefined {
   const found = new Set<Bank>();
   for (const name of workbook.SheetNames) {
     const rows = worksheetRows(workbook, name); const head = detectColumnMapping(rows, name)?.headerRow ?? rows.length;
     // Inspect metadata only; transaction counterparties are not bank identifiers.
     for (const row of rows.slice(0, head)) for (const cell of row) {
       const text = String(cell ?? ""); const ifsc = /\b([A-Z]{4})0[A-Z0-9]{6}\b/gi; let match: RegExpExecArray | null;
-      while ((match = ifsc.exec(text))) for (const profile of bankProfiles) if (profile.ifsc.includes(match[1].toUpperCase())) found.add(profile.bank);
-      for (const profile of bankProfiles) if (profile.names.test(text)) found.add(profile.bank);
+      while ((match = ifsc.exec(text))) for (const profile of profiles) if (profile.ifsc.includes(match[1].toUpperCase())) found.add(profile.bank);
+      for (const profile of profiles) if (profile.names.test(text)) found.add(profile.bank);
     }
   }
-  return found.size === 1 ? bankProfiles.find(profile => profile.bank === [...found][0]) : undefined;
+  return found.size === 1 ? profiles.find(profile => profile.bank === [...found][0]) : undefined;
 }
 export function parseStatementDate(value: unknown, order: DateOrder): string | undefined {
   if (value instanceof Date && !Number.isNaN(value.valueOf())) return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;

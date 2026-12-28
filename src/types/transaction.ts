@@ -1,5 +1,5 @@
 /** Bank-neutral record; imported transactions live only in this page session. */
-export type Bank = "SBI" | "ICICI" | "HDFC" | "SARASWAT" | "AXIS" | "KOTAK" | "PNB" | "BOB" | "CANARA" | "INDUSIND" | "YES" | "FEDERAL" | "IDFC" | "CSB" | "SVC" | "UNKNOWN";
+export type Bank = "SBI" | "ICICI" | "HDFC" | "SARASWAT" | "AXIS" | "KOTAK" | "PNB" | "BOB" | "CANARA" | "INDUSIND" | "YES" | "FEDERAL" | "IDFC" | "IDBI" | "CSB" | "SVC" | "UNKNOWN";
 export type TransactionKind = "debit" | "credit";
 
 export interface NormalizedTransaction {
@@ -14,6 +14,8 @@ export interface NormalizedTransaction {
   balance?: number;
   reference?: string;
   category?: Category;
+  /** Session-only pattern rule explanation, separate from explicit row overrides. */
+  categoryRule?: string;
   billingMonth?: string;
   /** Set locally by the rule engine; never sent to a server. */
   tags?: string[];

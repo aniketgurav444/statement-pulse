@@ -58,4 +58,27 @@ describe("profile detection and mapping", () => {
     expect(balanceContinuityWarning(rows)).toBeUndefined();
     expect(balanceContinuityWarning([{ ...rows[0], balance: 800 }, rows[1]])?.code).toBe("BALANCE_MISMATCH");
   });
+  it.each([
+    ["Kotak Mahindra Bank", "synthetic.csv", "KOTAK"],
+    ["Bank of Baroda", "synthetic.xls", "BOB"],
+    ["IDBI Bank", "synthetic.xls", "IDBI"],
+    ["SVC Bank", "synthetic.xls", "SVC"],
+    ["HDFC Bank", "hdfc-statement.txt", "HDFC"],
+  ])("imports a secondary %s layout with an unverified badge", async (bankName, fileName, expectedBank) => {
+    const rows = [[bankName], header, ["01/02/2026", "Synthetic A", 20, "", 980], ["02/02/2026", "Synthetic B", "", 50, 1030]];
+    let bytes: ArrayBuffer;
+    if (fileName.endsWith(".txt") || fileName.endsWith(".csv")) bytes = new TextEncoder().encode(rows.map(row => row.join(fileName.endsWith(".txt") ? "\t" : ",")).join("\n")).buffer;
+    else bytes = XLSX.write(bookWith(rows), { type: "array", bookType: "biff8" }) as ArrayBuffer;
+    const result = await importStatementFile({ name: fileName, arrayBuffer: async () => bytes } as File);
+    expect(result.pending).toBeUndefined();
+    expect(result.transactions.map(t => [t.bank, t.kind, t.amount])).toEqual([[expectedBank, "debit", 20], [expectedBank, "credit", 50]]);
+    expect(result.tone).toBe("warning"); expect(result.message).toMatch(/unverified secondary layout/i);
+  });
+  it("shows the balance delta warning in the per-file diagnostic", async () => {
+    const rows = [["IDBI Bank"], header, ["01/02/2026", "Synthetic A", 20, "", 980], ["02/02/2026", "Synthetic B", "", 50, 900]];
+    const bytes = XLSX.write(bookWith(rows), { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    const result = await importStatementFile({ name: "synthetic.xlsx", arrayBuffer: async () => bytes } as File);
+    expect(result.transactions).toHaveLength(2);
+    expect(result.message).toMatch(/running balance differs/i);
+  });
 });

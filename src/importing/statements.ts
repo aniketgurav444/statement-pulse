@@ -1,8 +1,8 @@
 import * as XLSX from "xlsx";
-import { balanceContinuityWarning, detectColumnMapping, detectProfile, maskedLayoutSummary, parseMappedRows, parseWorkbook, worksheetRows, type ColumnMapping } from "../parsers";
+import { balanceContinuityWarning, detectColumnMapping, detectProfile, maskedLayoutSummary, parseMappedRows, parseWorkbook, secondaryBankProfiles, worksheetRows, type ColumnMapping } from "../parsers";
 import type { Bank, NormalizedTransaction, ParseResult } from "../types/transaction";
 
-export interface PendingMapping { workbook: XLSX.WorkBook; sourceHash: string; bank: Bank; suggested?: ColumnMapping; }
+export interface PendingMapping { workbook: XLSX.WorkBook; sourceHash: string; bank: Bank; suggested?: ColumnMapping; secondary?: boolean; }
 export interface FileImportResult { fileName: string; transactions: NormalizedTransaction[]; message: string; tone: "success" | "warning" | "error"; layout?: string; pending?: PendingMapping; }
 type LegacyBank = "SBI" | "ICICI" | "HDFC" | "SARASWAT";
 
@@ -38,21 +38,25 @@ export function finishMappedImport(fileName: string, pending: PendingMapping, ma
   const sheet = pending.workbook.Sheets[mapping.sheet];
   if (!sheet) return { fileName, transactions: [], message: "Selected sheet is unavailable.", tone: "error" };
   const rows = worksheetRows(pending.workbook, mapping.sheet);
-  return finish(fileName, parseMappedRows(rows, mapping, pending.bank), pending.sourceHash, maskedLayoutSummary(rows, mapping));
+  const result = finish(fileName, parseMappedRows(rows, mapping, pending.bank), pending.sourceHash, maskedLayoutSummary(rows, mapping));
+  return pending.secondary ? { ...result, tone: "warning", message: `Unverified secondary layout: review dates, columns and totals. ${result.message}` } : result;
 }
 export async function importStatementFile(file: File): Promise<FileImportResult> {
   try {
     // Preserve CSV date strings so the chosen DMY/MDY order is applied by our parser.
     const bytes = await file.arrayBuffer(); const book = XLSX.read(bytes, { type: "array", raw: true });
-    const hash = sourceHash(bytes); const profile = detectProfile(book);
+    const hash = sourceHash(bytes);
     const suggested = book.SheetNames.map(name => detectColumnMapping(worksheetRows(book, name), name)).find(Boolean);
-    if (profile && suggested) return finishMappedImport(file.name, { workbook: book, sourceHash: hash, bank: profile.bank }, { ...suggested, dateOrder: profile.dateOrder });
-    const legacy = profile ? undefined : legacyBank(book);
+    const isText = /\.txt$/i.test(file.name);
+    const legacy = isText ? undefined : legacyBank(book);
     if (legacy) {
       const parsed = parseWorkbook(legacy, book);
       if (parsed.transactions.length || legacy === "SARASWAT") return finish(file.name, parsed, hash);
     }
+    const profile = detectProfile(book, secondaryBankProfiles.filter(candidate => candidate.bank !== "HDFC" || isText)) ??
+      (isText && /\bhdfc\b/i.test(file.name.replace(/[_-]/g, " ")) ? secondaryBankProfiles.find(candidate => candidate.bank === "HDFC") : undefined);
+    if (profile && suggested) return finishMappedImport(file.name, { workbook: book, sourceHash: hash, bank: profile.bank, secondary: true }, { ...suggested, dateOrder: profile.dateOrder });
     if (!book.SheetNames.length) return { fileName: file.name, transactions: [], message: "No worksheets found.", tone: "error" };
-    return { fileName: file.name, transactions: [], message: "Select columns and date order to import this file.", tone: "warning", pending: { workbook: book, sourceHash: hash, bank: profile?.bank ?? "UNKNOWN", suggested } };
+    return { fileName: file.name, transactions: [], message: profile ? "Unverified secondary layout: select columns and date order to import this file." : "Select columns and date order to import this file.", tone: "warning", pending: { workbook: book, sourceHash: hash, bank: profile?.bank ?? "UNKNOWN", suggested, secondary: Boolean(profile) } };
   } catch { return { fileName: file.name, transactions: [], message: "Could not read this statement. Check its format or password.", tone: "error" }; }
 }
