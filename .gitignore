@@ -1,6 +1,7 @@
 # Private bank statements (never commit)
 *.xls
 *.xlsx
+!src/fixtures/DUMMY_SBI_AccountStatement.xlsx
 private/
 
 # Logs

@@ -1,1 +1,3 @@
-# statement-pulse
+# MoneyUpload
+
+Formerly StatementPulse / MoneyTrace.
