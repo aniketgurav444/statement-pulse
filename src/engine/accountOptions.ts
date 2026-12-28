@@ -25,7 +25,7 @@ export function sessionAccountOptions(rows: NormalizedTransaction[]): SessionAcc
     const number = (counts.get(row.bank) ?? 0) + 1;
     counts.set(row.bank, number);
     const name = row.sourceBankName || bankNames[row.bank] || row.bank;
-    accounts.set(key, { value: `account:${key}`, label: `${name} · ${row.sourceAccountKey ? `account ${number}` : `unidentified statement ${number}`}` });
+    accounts.set(key, { value: `account:${key}`, label: `${name} · ${row.sourceAccountKey ? `account ${number}` : `statement ${number}`}` });
   }
   return [{ value: "ALL", label: "All Accounts" }, ...banks.values(), ...accounts.values()];
 }

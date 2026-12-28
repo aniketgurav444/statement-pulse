@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { defaultDashboardFilters } from "../dashboardDefaults";
+import { defaultDashboardFilters, timeframeOptions } from "../dashboardDefaults";
 import { clearRates, defaultRates, loadRates, monthsUntilGoal, projectMonthlyGoal, rateFor, rateStorageKey, saveRates, validateRateConfig } from "./rates";
 
 describe("dashboard and goal rate assumptions", () => {
   it("initializes dashboard filters to all accounts and all time", () => {
     expect(defaultDashboardFilters).toEqual({ account: "ALL", timeframe: "all" });
+    expect(timeframeOptions.map(option => option.value)).toEqual(["30", "month", "all"]);
   });
   it("computes zero-return monthly contributions and projected corpus", () => {
     const projection = projectMonthlyGoal({ target: 12000, saved: 0, months: 12, annualPercent: 0 });

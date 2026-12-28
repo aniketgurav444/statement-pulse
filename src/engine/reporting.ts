@@ -39,7 +39,17 @@ export function normalizeMerchant(description: string): string {
     .replace(/\b(UPI|IMPS|NEFT|RTGS|NACH|ACH|CMP|DEBIT|CREDIT|WDL|DEP|TFR|MANDATE)\b/g, " ")
     .replace(/\b[A-Z]*\d{3,}[A-Z\d/-]*\b/g, " ")
     .replace(/[\/|,;:_-]+/g, " ").replace(/\s+/g, " ").trim();
-  return cleaned.replace(/\b\w/g, letter => letter.toUpperCase()).slice(0, 48) || "Unspecified merchant";
+  return cleaned.replace(/\b\w/g, letter => letter.toUpperCase()).slice(0, 48).replace(/\s+/g, " ").trim() || "Unspecified merchant";
+}
+
+/** Round displayed inflow and outflow to paise first, then subtract those
+ * same displayed values so their arithmetic always agrees with cashflow. */
+export function displayedCashflow(rows: NormalizedTransaction[]) {
+  let inflow = 0, outflow = 0;
+  for (const row of rows) { if (row.kind === "credit") inflow += row.amount; else outflow += row.amount; }
+  const paise = (value: number) => Math.round(value * 100 + Number.EPSILON * Math.max(1, Math.abs(value * 100)));
+  const inflowPaise = paise(inflow), outflowPaise = paise(outflow);
+  return { inflow: inflowPaise / 100, outflow: outflowPaise / 100, cashflow: (inflowPaise - outflowPaise) / 100 };
 }
 
 export const escapeCsvCell = (value: string | number | boolean) => `"${String(value).replace(/"/g, '""')}"`;

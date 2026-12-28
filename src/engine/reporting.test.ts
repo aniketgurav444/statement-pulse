@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanedCsv, escapeCsvCell, formatSpendPercentage, normalizeMerchant, spendCategories } from "./reporting";
+import { cleanedCsv, displayedCashflow, escapeCsvCell, formatSpendPercentage, normalizeMerchant, spendCategories } from "./reporting";
 import { investmentSummary } from "./investments";
 import type { NormalizedTransaction } from "../types/transaction";
 
@@ -27,6 +27,15 @@ describe("local reporting helpers", () => {
   it("normalizes UPI/narration merchant names for aggregation", () => {
     expect(normalizeMerchant("UPI/DR/1002/SWIGGY/Food & Dining")).toBe("Swiggy");
     expect(normalizeMerchant("UPI/DR/9988/AMAZON PAY")).toBe("Amazon");
+    expect(normalizeMerchant("  NEFT / MIRA   GENERAL   STORE  ")).toBe("MIRA GENERAL STORE");
+  });
+  it("keeps displayed cashflow equal to displayed inflow less outflow", () => {
+    const base = { bank: "SBI", sourceRow: 1, date: "2026-12-01", description: "Synthetic" } as const;
+    const rows: NormalizedTransaction[] = [
+      { ...base, id: "credit", kind: "credit", amount: 100.49 },
+      { ...base, id: "debit", kind: "debit", amount: 99.50 },
+    ];
+    expect(displayedCashflow(rows)).toEqual({ inflow: 100.49, outflow: 99.5, cashflow: 0.99 });
   });
   it("escapes commas, quotes, and line breaks in cleaned CSV exports", () => {
     const row: NormalizedTransaction = { id: "row", bank: "SBI", date: "2026-12-01", kind: "debit", amount: 100, description: "Cafe \"A\", Mumbai\nUPI", sourceRow: 1 };

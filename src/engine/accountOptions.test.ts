@@ -41,6 +41,12 @@ describe("account choices for the current session", () => {
   it("starts with only All Accounts when the session is empty", () => {
     expect(sessionAccountOptions([])).toEqual([{ value: "ALL", label: "All Accounts" }]);
   });
+  it("uses the same concise unidentified statement label in options and netting", () => {
+    const row = importedRow("HDFC", "example");
+    const options = sessionAccountOptions([row]);
+    expect(sessionAccountLabel(row, options)).toBe("HDFC · statement 1");
+    expect(nettingBySource([row], options).accounts[0].label).toBe("HDFC · statement 1");
+  });
   it("builds options from five synthetic statement imports rather than the bank registry", async () => {
     const sbi = sbiFixture.map(row => [...row]); sbi[0] = ["State Bank of India"];
     const inputs = [
