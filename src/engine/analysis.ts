@@ -1,6 +1,7 @@
 import type { Category, NormalizedTransaction, TaxTag } from "../types/transaction";
 import { classifyTransaction } from "./classifier";
 import { MerchantCandidateIndex, merchantCore, similarMerchantCores } from "./merchantSimilarity";
+import { isInvestmentRow } from "./investments";
 
 const upper = (transaction: NormalizedTransaction) => transaction.description.toUpperCase();
 const day = (iso: string) => Number(iso.slice(-2));
@@ -14,7 +15,7 @@ export interface DeduplicationResult { matches: TransferMatch[]; excludedTransac
 /** Matches equal-and-opposite UPI/self-transfer hops in a ±1-day date bucket. */
 export function deduplicateSelfTransfers(transactions: NormalizedTransaction[]): DeduplicationResult {
   const credits = new Map<string, NormalizedTransaction[]>();
-  for (const item of transactions) if (item.kind === "credit") {
+  for (const item of transactions) if (item.kind === "credit" && !isInvestmentRow(item)) {
     const bucket = key(item.date, item.amount);
     const entries = credits.get(bucket) ?? [];
     entries.push(item); credits.set(bucket, entries);
@@ -22,7 +23,7 @@ export function deduplicateSelfTransfers(transactions: NormalizedTransaction[]):
   const matches: TransferMatch[] = [];
   const excludedTransactionIds = new Set<string>();
   for (const debit of transactions) {
-    if (debit.kind !== "debit" || excludedTransactionIds.has(debit.id) || /\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/i.test(debit.description)) continue;
+    if (debit.kind !== "debit" || excludedTransactionIds.has(debit.id) || isInvestmentRow(debit) || /\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/i.test(debit.description)) continue;
     const text = upper(debit);
     if (!/(UPI|TRANSFER|SELF|IMPS|NEFT)/.test(text)) continue;
     for (const delta of [0, -1, 1]) {

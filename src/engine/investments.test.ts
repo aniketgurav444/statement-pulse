@@ -2,6 +2,9 @@ import { expect, it } from 'vitest';
 import { investmentBreakdown, investmentSummary, isInvestmentRow } from './investments';
 import { categorize, deduplicateSelfTransfers, filterBreakdownRange } from './analysis';
 import type { NormalizedTransaction } from '../types/transaction';
+import { selectDashboardTransactions } from '../dashboardDefaults';
+import { parseMappedRows } from '../parsers/profiles';
+import { spendCategories } from './reporting';
 
 const row = (id: string, description: string, kind: 'debit' | 'credit', amount: number): NormalizedTransaction => ({ id, description, kind, amount, date: '2025-01-01', bank: 'HDFC', sourceRow: 1 });
 
@@ -50,4 +53,28 @@ it('shows only outstanding bookings, allocating partial redemptions and refunds'
   expect(details.active.map(entry => [entry.transaction.id, entry.remaining])).toEqual([['fd', 4000]]);
   expect(details.completed.map(entry => entry.id)).toEqual(['closed']);
   expect(details.summary.active).toBe(4000);
+});
+
+it('includes a mapped unknown-bank FD in All Accounts and Other / mapped identically', () => {
+  const mapped = parseMappedRows([
+    ['Date', 'Narration', 'Debit', 'Credit'],
+    ['28/12/2026', 'FD SYNTHETIC HOLDER', 75000, ''],
+  ], { sheet: 'Sheet1', headerRow: 0, date: 0, narration: 1, debit: 2, credit: 3, dateOrder: 'DMY' }).transactions;
+  const unrelated = { ...row('other', 'FD MATURITY', 'credit', 100000), bank: 'HDFC' as const, date: '2026-12-28' };
+  const allRows = [...mapped, unrelated];
+  const deduped = deduplicateSelfTransfers(allRows).excludedTransactionIds;
+  const forAccount = (account: 'ALL' | 'UNKNOWN') => selectDashboardTransactions(allRows, account, 'all', '2026-12-28').filter(item => !deduped.has(item.id));
+  const all = forAccount('ALL'); const other = forAccount('UNKNOWN');
+  expect(investmentSummary(all).active).toBe(75000);
+  expect(investmentSummary(other).active).toBe(75000);
+  expect(investmentSummary(all).fdPrincipalDebits).toBe(investmentSummary(other).fdPrincipalDebits);
+  expect(spendCategories(all).find(item => item.name === 'Investments')?.value).toBe(75000);
+  expect(spendCategories(other).find(item => item.name === 'Investments')?.value).toBe(75000);
+  expect(investmentBreakdown(all).active.map(item => item.remaining)).toEqual([75000]);
+});
+
+it('does not treat investment rows as self-transfer candidates based only on matching amount and date', () => {
+  const fd = { ...row('fd', 'UPI FD SYNTHETIC', 'debit', 75000), bank: 'UNKNOWN' as const };
+  const transfer = { ...row('transfer', 'UPI TRANSFER', 'credit', 75000), bank: 'SBI' as const };
+  expect(deduplicateSelfTransfers([fd, transfer]).excludedTransactionIds.size).toBe(0);
 });
