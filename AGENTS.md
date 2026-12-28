@@ -1,8 +1,8 @@
-# StatementPulse contributor guide
+# MoneyTrace contributor guide
 
 ## Goal and privacy
 
-StatementPulse is an offline-first, mobile-friendly PWA for analysing statements exported from multiple Indian banks. It runs entirely in the browser: there is **no backend**, no telemetry, and no paid API dependency. Imported statement data and mapping choices stay in memory for the current session and are not persisted.
+MoneyTrace is an offline-first, mobile-friendly PWA for analysing statements exported from multiple Indian banks. It runs entirely in the browser: there is **no backend**, no telemetry, and no paid API dependency. Imported statement data and mapping choices stay in memory for the current session and are not persisted.
 
 **Never commit real bank statements, account numbers, or personally identifiable financial data.** Use only synthetic fixtures in `src/fixtures/` for development and tests.
 

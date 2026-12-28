@@ -36,4 +36,13 @@ describe("dashboard and goal rate assumptions", () => {
     clearRates(adapter);
     expect(loadRates(adapter)).toEqual(defaultRates);
   });
+  it("preserves former saved assumptions and clears them when reset", () => {
+    const storage = new Map<string, string>([["statement-pulse-rate-assumptions-v1", JSON.stringify({ ...defaultRates, asOf: "2026-12-28" })]]);
+    const adapter = { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); }, removeItem: (key: string) => { storage.delete(key); } };
+    expect(loadRates(adapter).asOf).toBe("2026-12-28");
+    saveRates(adapter, { ...defaultRates, asOf: "2027-01-01" });
+    expect(loadRates(adapter).asOf).toBe("2027-01-01");
+    clearRates(adapter);
+    expect(loadRates(adapter)).toEqual(defaultRates);
+  });
 });

@@ -1,1 +1,3 @@
-# statement-pulse
+# MoneyTrace
+
+Formerly StatementPulse.
