@@ -1,4 +1,5 @@
 import type { Category, NormalizedTransaction, TaxTag } from "../types/transaction";
+import { canonicalMerchant, classifyTransaction } from "./classifier";
 
 const upper = (transaction: NormalizedTransaction) => transaction.description.toUpperCase();
 const day = (iso: string) => Number(iso.slice(-2));
@@ -32,7 +33,7 @@ export function deduplicateSelfTransfers(transactions: NormalizedTransaction[]):
   return { matches, excludedTransactionIds };
 }
 
-export interface CategorizedTransaction { transaction: NormalizedTransaction; category: Category; isRefundOrReversal: boolean; }
+export interface CategorizedTransaction { transaction: NormalizedTransaction; category: Category; isRefundOrReversal: boolean; reason: string; confidence: "high" | "low"; }
 export function extractBillingMonth(description: string): string | undefined {
   const match = description.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i);
   if (!match) return undefined;
@@ -40,18 +41,8 @@ export function extractBillingMonth(description: string): string | undefined {
   return months.find(month => month.toLowerCase().startsWith(match[1].slice(0, 3).toLowerCase()));
 }
 export function categorize(transaction: NormalizedTransaction): CategorizedTransaction {
-  const text = upper(transaction);
-  const isRefundOrReversal = /(REFUND|REVERSAL|REVERSED|CHARGEBACK)/.test(text);
-  const category: Category =
-    /\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/.test(text) ? "ATM Cash Withdrawals" :
-    /(NACH|ACH|CMP).*EMI|\bEMI\b/.test(text) ? "Fund Transfers & Withdrawals" :
-    /(ELECTRIC|WATER|GAS|PROPERTY TAX|MUNICIPAL|RECHARGE|BROADBAND|INTERNET|WI[ -]?FI|RENT|MOBILE BILL)/.test(text) ? "Bills" :
-    /(FLIGHT|HOTEL|IRCTC|UBER|OLA|MAKEMYTRIP|TRAVEL)/.test(text) ? "Travel & Hospitality" :
-    /(ATM|CASH WITHDRAWAL|UPI|IMPS|NEFT|RTGS|TRANSFER)/.test(text) ? "Fund Transfers & Withdrawals" :
-    /(SWIGGY|ZOMATO|RESTAURANT|CAFE|FOOD)/.test(text) ? "Food & Dining" :
-    /(AMAZON|FLIPKART|MYNTRA|SHOPPING|MALL|RETAIL)/.test(text) ? "Shopping (Online & Offline)" :
-    /(\bFD\b|\bRD\b|\bPPF\b|\bNPS\b|ELSS|\bSIP\b|LIFE INSURANCE|INSURANCE MANDATE)/.test(text) ? "Investments" : "Misc";
-  return { transaction, category, isRefundOrReversal };
+  const { category, reason, confidence } = classifyTransaction(transaction);
+  return { transaction, category, reason, confidence, isRefundOrReversal: /(REFUND|REVERSAL|REVERSED|CHARGEBACK)/.test(upper(transaction)) };
 }
 
 export function detectEarlyMonthIncome(transactions: NormalizedTransaction[]): NormalizedTransaction[] {
@@ -66,6 +57,7 @@ export interface CategoryBreakdownOptions { category: Category; range: Breakdown
 const explicitMandate = /\b(?:NACH|ACH|ECS|MANDATE)\b|\bS[./ -]?I\b|STANDING INSTRUCTION/i;
 function mandateFingerprint(item: NormalizedTransaction): string {
   const text = upper(item);
+  if (canonicalMerchant(text) === "ketto") return "KETTO";
   if (/L\s*(?:&|AND)\s*T.*FINANCE|L\s*AND\s*T.*FINANCE/.test(text)) return "LT FINANCE";
   if (/ICICI\s*(?:PRU|PRUDENTIAL)|\bHIS\b/.test(text) && /INSUR|PRU|HIS/i.test(text)) return "ICICI PRUDENTIAL HIS";
   return text.replace(/\b(?:NACH|ACH|ECS|MANDATE|DEBIT|DR|EMI|SI|BULK)\b/g, " ").replace(/\b\d{5,}\b/g, " ").replace(/[^A-Z0-9]+/g, " ").replace(/\s+/g, " ").trim();
@@ -110,9 +102,18 @@ export function projectMandates(mandates: RecurringMandate[], from: string, days
     const dueDate = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(mandate.dayOfMonth, lastDay)).padStart(2, "0")}`;
     if (dueDate > from && dueDate <= end && Number.isFinite(mandate.amount) && mandate.amount > 0) dues.push({ sourceIds: mandate.sourceIds, dueDate, amount: mandate.amount, description: mandate.description });
   }
-  dues.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const alerts = availableBalance === undefined ? [] : dues.filter(due => due.amount > availableBalance).map(due => ({ ...due, availableBalance, shortfall: due.amount - availableBalance }));
-  return { dues, alerts };
+  const deduped = new Map<string, DueProjection>();
+  const labelConfidence = (description = "") => (/(?:ONLINE VENTURE|PRUDENTIAL|FINANCE)/i.test(description) ? 2 : 0) + (explicitMandate.test(description) ? 1 : 0);
+  for (const due of dues) {
+    const merchant = canonicalMerchant(due.description ?? "");
+    const id = merchant ? `${merchant}|${due.dueDate}|${due.amount}` : `${due.sourceIds.join("|")}|${due.dueDate}|${due.amount}`;
+    const existing = deduped.get(id);
+    if (!existing) deduped.set(id, due);
+    else { const better = labelConfidence(due.description) > labelConfidence(existing.description) ? due : existing; deduped.set(id, { ...better, sourceIds: [...new Set([...existing.sourceIds, ...due.sourceIds])] }); }
+  }
+  const unique = [...deduped.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const alerts = availableBalance === undefined ? [] : unique.filter(due => due.amount > availableBalance).map(due => ({ ...due, availableBalance, shortfall: due.amount - availableBalance }));
+  return { dues: unique, alerts };
 }
 
 /** Local date filtering used by the category drill-down; end bounds are inclusive. */

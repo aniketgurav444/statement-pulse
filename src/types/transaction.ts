@@ -13,7 +13,7 @@ export interface NormalizedTransaction {
   kind: TransactionKind;
   balance?: number;
   reference?: string;
-  category?: string;
+  category?: Category;
   billingMonth?: string;
   /** Set locally by the rule engine; never sent to a server. */
   tags?: string[];
@@ -22,7 +22,7 @@ export interface NormalizedTransaction {
 
 export type Category =
   | "Travel & Hospitality" | "Bills" | "Fund Transfers & Withdrawals"
-  | "Food & Dining" | "Shopping (Online & Offline)" | "Investments" | "ATM Cash Withdrawals" | "Misc";
+  | "Food & Dining" | "Food & Groceries" | "Shopping (Online & Offline)" | "Investments" | "ATM Cash Withdrawals" | "Misc";
 
 export interface TaxTag { label: "NPS" | "Insurance / ELSS" | "Medical / Claim" | "Education / Loan"; status: "Verify with CA / Needs Proof"; }
 
