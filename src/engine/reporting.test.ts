@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanedCsv, displayedCashflow, escapeCsvCell, formatSpendPercentage, normalizeMerchant, spendCategories } from "./reporting";
+import { cleanedCsv, displayedCashflow, escapeCsvCell, formatNettingBanner, formatSpendPercentage, normalizeMerchant, spendCategories } from "./reporting";
 import { investmentSummary } from "./investments";
 import type { NormalizedTransaction } from "../types/transaction";
 
@@ -28,6 +28,16 @@ describe("local reporting helpers", () => {
     expect(normalizeMerchant("UPI/DR/1002/SWIGGY/Food & Dining")).toBe("Swiggy");
     expect(normalizeMerchant("UPI/DR/9988/AMAZON PAY")).toBe("Amazon");
     expect(normalizeMerchant("  NEFT / MIRA   GENERAL   STORE  ")).toBe("MIRA GENERAL STORE");
+    expect(normalizeMerchant("  1 .  2 .  MIRA   GENERAL  STORE  ")).toBe("MIRA GENERAL STORE");
+  });
+  it("keeps netting punctuation adjacent to amounts with one following space", () => {
+    const rows: NormalizedTransaction[] = [{ bank: "HDFC", sourceRow: 1, date: "2026-12-01", id: "fd", description: "FD THROUGH MOBILE", kind: "debit", amount: 175000 }];
+    const summary = investmentSummary(rows);
+    const format = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 }).format;
+    const banner = formatNettingBanner(summary, format);
+    expect(banner).toContain("₹1,75,000.00; principal credits:");
+    expect(banner).toContain("₹0.00. Active amounts");
+    expect(banner).not.toMatch(/\s[;]|;\s{2}/);
   });
   it("keeps displayed cashflow equal to displayed inflow less outflow", () => {
     const base = { bank: "SBI", sourceRow: 1, date: "2026-12-01", description: "Synthetic" } as const;

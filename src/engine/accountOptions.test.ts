@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionAccountLabel, sessionAccountOptions } from "./accountOptions";
+import { groupSessionAccountOptions, sessionAccountLabel, sessionAccountOptions } from "./accountOptions";
 import { matchesAccount } from "./accountBalances";
 import { nettingBySource } from "../NettingDetails";
 import type { Bank, NormalizedTransaction } from "../types/transaction";
@@ -40,6 +40,16 @@ describe("account choices for the current session", () => {
   });
   it("starts with only All Accounts when the session is empty", () => {
     expect(sessionAccountOptions([])).toEqual([{ value: "ALL", label: "All Accounts" }]);
+  });
+  it("separates bank totals and individual statements without duplicate options", () => {
+    const first = importedRow("HDFC", "first", "HDFC Bank", "account-key");
+    const second = importedRow("HDFC", "second", "HDFC Bank", "account-key");
+    const third = importedRow("ICICI", "third");
+    const options = sessionAccountOptions([first, second, third]);
+    const groups = groupSessionAccountOptions([...options, options[1]]);
+    expect(groups.all?.label).toBe("All Accounts");
+    expect(groups.banks.map(option => option.label)).toEqual(["HDFC", "ICICI"]);
+    expect(groups.accounts.map(option => option.label)).toEqual(["HDFC Bank · account 1", "ICICI · statement 1"]);
   });
   it("uses the same concise unidentified statement label in options and netting", () => {
     const row = importedRow("HDFC", "example");

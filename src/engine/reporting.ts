@@ -25,6 +25,17 @@ export function formatSpendPercentage(amount: number, total: number): string {
   return `${Math.round(percentage)}%`;
 }
 
+export function formatNettingBanner(summary: ReturnType<typeof investmentSummary>, formatAmount: (value: number) => string): string {
+  const totals = [
+    `FD/RD bookings: ${formatAmount(summary.fdPrincipalDebits)}`,
+    `principal credits: ${formatAmount(summary.fdPrincipalCredits)}`,
+    `NPS/PF contributions: ${formatAmount(summary.retirementDebits)}`,
+    `refunds: ${formatAmount(summary.retirementCredits)}`,
+  ].join("; ");
+  const prior = summary.priorPeriodCredits > 0 ? ` Principal credits exceed bookings in this window by ${formatAmount(summary.priorPeriodCredits)}; these may relate to earlier deposits.` : "";
+  return `${totals}. Active amounts are netted per bank within the selected window; multiple accounts at the same bank may still be pooled.${prior} Combined principal-and-interest credits are included in principal unless interest is separately identified.`;
+}
+
 const knownMerchants: Array<[RegExp, string]> = [
   [/SWIGGY/, "Swiggy"], [/ZOMATO/, "Zomato"], [/AMAZON/, "Amazon"], [/FLIPKART/, "Flipkart"],
   [/IRCTC/, "IRCTC"], [/UBER/, "Uber"], [/OLA\b/, "Ola"], [/ELECTRIC|BESCOM/, "Electricity"],
@@ -39,7 +50,7 @@ export function normalizeMerchant(description: string): string {
     .replace(/\b(UPI|IMPS|NEFT|RTGS|NACH|ACH|CMP|DEBIT|CREDIT|WDL|DEP|TFR|MANDATE)\b/g, " ")
     .replace(/\b[A-Z]*\d{3,}[A-Z\d/-]*\b/g, " ")
     .replace(/[\/|,;:_-]+/g, " ").replace(/\s+/g, " ").trim();
-  return cleaned.replace(/\b\w/g, letter => letter.toUpperCase()).slice(0, 48).replace(/\s+/g, " ").trim() || "Unspecified merchant";
+  return cleaned.replace(/^(?:\s*\d+\s*\.\s*)+/, "").replace(/\b\w/g, letter => letter.toUpperCase()).slice(0, 48).replace(/\s+/g, " ").trim() || "Unspecified merchant";
 }
 
 /** Round displayed inflow and outflow to paise first, then subtract those

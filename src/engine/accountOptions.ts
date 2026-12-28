@@ -3,6 +3,16 @@ import type { Bank, NormalizedTransaction } from "../types/transaction";
 
 export interface SessionAccountOption { value: string; label: string; }
 
+/** Keep bank-wide filters distinct from the individual accounts they include. */
+export function groupSessionAccountOptions(options: SessionAccountOption[]) {
+  const unique = [...new Map(options.map(option => [option.value, option])).values()];
+  return {
+    all: unique.find(option => option.value === "ALL"),
+    banks: unique.filter(option => option.value !== "ALL" && !option.value.startsWith("account:")),
+    accounts: unique.filter(option => option.value.startsWith("account:")),
+  };
+}
+
 const bankNames: Partial<Record<Bank, string>> = {
   SBI: "SBI", ICICI: "ICICI", HDFC: "HDFC", SARASWAT: "Saraswat",
   AXIS: "Axis Bank", KOTAK: "Kotak Mahindra Bank", PNB: "Punjab National Bank",
