@@ -28,4 +28,10 @@ describe("generic mandate similarity", () => {
     expect(dues).toHaveLength(3);
     expect(dues.find(due => due.sourceIds.includes("a"))?.aliases).toEqual(["SI ORCHARD ENERGY LIMITED", "NACH ORCHARD ENERG"]);
   });
+  it("allows a session-only split or pin of a narration variant", () => {
+    const mandates = [{ description: "NACH ORCHARD ENERGY LIMITED", amount: 1200, dayOfMonth: 7, sourceIds: ["a"] }, { description: "SI ORCHARD ENERG", amount: 1200, dayOfMonth: 7, sourceIds: ["b"] }];
+    expect(projectMandates(mandates, "2026-11-20", 30).dues).toHaveLength(1);
+    expect(projectMandates(mandates, "2026-11-20", 30, undefined, { split: new Set([mandates[1].description]), pinned: new Map() }).dues).toHaveLength(2);
+    expect(projectMandates(mandates, "2026-11-20", 30, undefined, { split: new Set(), pinned: new Map([[mandates[1].description, merchantCore(mandates[0].description)]]) }).dues).toHaveLength(1);
+  });
 });

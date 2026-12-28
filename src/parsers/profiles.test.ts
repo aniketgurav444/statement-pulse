@@ -82,6 +82,19 @@ describe("profile detection and mapping", () => {
     expect(result.transactions).toHaveLength(2);
     expect(result.message).toMatch(/running balance differs/i);
   });
+  it("uses the same opaque session account key across overlapping imports", async () => {
+    const makeFile = (name: string, date: string) => {
+      const rows = [["IDBI Bank"], ["Account Number", "987654321098"], header, [date, "Synthetic", 20, "", 980]];
+      const bytes = XLSX.write(bookWith(rows), { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+      return { name, arrayBuffer: async () => bytes } as File;
+    };
+    const a = await importStatementFile(makeFile("first.xlsx", "01/02/2026"));
+    const b = await importStatementFile(makeFile("second.xlsx", "02/02/2026"));
+    expect(a.transactions[0].sourceAccountKey).toBeTruthy();
+    expect(a.transactions[0].sourceAccountKey).toBe(b.transactions[0].sourceAccountKey);
+    expect(a.transactions[0].sourceAccountKey).not.toContain("987654321098");
+    expect(a.profileStatus).toBe("Header drift");
+  });
   it("preserves preamble bank and IFSC in mapped CSV exports", async () => {
     const rows = [["Indian Bank"], ["IFSC", "IDIB000S010"], ["Posted", "Payee", "Amount", "Balance"], ["01/02/2026", "Synthetic Shop", -20, "980.000CR"]];
     const bytes = XLSX.write(bookWith(rows), { type: "array", bookType: "xlsx" }) as ArrayBuffer;

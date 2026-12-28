@@ -40,6 +40,13 @@ export function similarMerchantCores(a: string, b: string): boolean {
   return Math.max(tokenScore, gramScore) >= 0.75;
 }
 
+export function merchantMatchReason(a: string, b: string): string {
+  if (a === b && a.length >= 4) return "Exact normalized core";
+  if (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) return "Prefix / substring";
+  if ((a.includes("WILDCARD") || b.includes("WILDCARD")) && similarMerchantCores(a, b)) return "Wildcard";
+  return similarMerchantCores(a, b) ? "Token / trigram similarity ≥ 0.75" : "Pinned or not matched";
+}
+
 /** Bounded trigram postings keep fuzzy candidate lookup predictable. Extremely
  * crowded postings are sampled conservatively; unmatched entries stay visible. */
 export class MerchantCandidateIndex<T> {

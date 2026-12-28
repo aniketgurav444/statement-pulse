@@ -9,6 +9,11 @@ export interface NormalizedTransaction {
   /** Statement preamble metadata, kept in memory and excluded from debug output. */
   sourceBankName?: string;
   sourceIfsc?: string;
+  /** Session-only import provenance; account key is an opaque salted digest. */
+  sourceFileId?: string;
+  sourceFileName?: string;
+  sourceAccountKey?: string;
+  sourceHasBalance?: boolean;
   date: string; // ISO calendar date, YYYY-MM-DD
   valueDate?: string;
   description: string;

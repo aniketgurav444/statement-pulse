@@ -55,6 +55,18 @@ describe("local analysis engine", () => {
     const mandates = [{ description: "EMI", amount: 1000, dayOfMonth: 14, sourceIds: ["e"] }];
     expect(projectMandates(mandates, "2027-01-15", 30).dues.map(due => due.dueDate)).toEqual(["2027-02-14"]);
   });
+  it("separates recurring savings from obligations and keeps different accounts distinct", () => {
+    const values = [
+      { ...tx("a1", "HDFC", "2026-10-03", "debit", 5000, "FD THROUGH MOBILE"), sourceAccountKey: "one" },
+      { ...tx("a2", "HDFC", "2026-11-03", "debit", 5000, "FD THROUGH MOBILE"), sourceAccountKey: "one" },
+      { ...tx("b1", "HDFC", "2026-10-03", "debit", 5000, "FD THROUGH MOBILE"), sourceAccountKey: "two" },
+      { ...tx("b2", "HDFC", "2026-11-03", "debit", 5000, "FD THROUGH MOBILE"), sourceAccountKey: "two" },
+    ];
+    expect(detectRecurringMandates(values)).toHaveLength(0);
+    const savings = detectRecurringMandates(values, "savings");
+    expect(savings).toHaveLength(2);
+    expect(projectMandates(savings, "2026-11-20", 30).dues).toHaveLength(2);
+  });
   it("filters category breakdowns by range and selected account", () => {
     const records = [tx("a", "SBI", "2026-12-18", "debit", 300, "SWIGGY FOOD"), tx("b", "HDFC", "2026-12-16", "debit", 400, "SWIGGY FOOD"), tx("c", "SBI", "2026-11-01", "debit", 500, "SWIGGY FOOD")];
     const output = filterCategoryBreakdown(records, { category: "Food & Dining", range: "week", now: "2026-12-20", bank: "SBI" });
