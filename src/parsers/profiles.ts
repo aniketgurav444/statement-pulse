@@ -25,6 +25,23 @@ export const secondaryBankProfiles: BankProfile[] = [
   { bank: "HDFC", label: "HDFC delimited text", ifsc: ["HDFC"], names: /\bHDFC\s+BANK\b/i, dateOrder: "DMY" },
 ];
 export interface ColumnMapping { sheet: string; headerRow: number; date: number; narration: number; debit?: number; credit?: number; amount?: number; direction?: number; balance?: number; reference?: number; dateOrder: DateOrder; }
+export interface BankIdentity { sourceBankName?: string; sourceIfsc?: string; }
+/** Read only the statement preamble, never transaction rows or account numbers. */
+export function extractBankIdentity(rows: SheetRows, headerRow: number): BankIdentity {
+  const names = [...secondaryBankProfiles, { bank: "UNKNOWN" as Bank, label: "Indian Bank", ifsc: ["IDIB"], names: /\bINDIAN\s+BANK\b/i, dateOrder: "DMY" as DateOrder },
+    { bank: "SBI" as Bank, label: "State Bank of India", ifsc: ["SBIN"], names: /\bSTATE\s+BANK\s+OF\s+INDIA\b/i, dateOrder: "DMY" as DateOrder },
+    { bank: "ICICI" as Bank, label: "ICICI Bank", ifsc: ["ICIC"], names: /\bICICI\s+BANK\b/i, dateOrder: "DMY" as DateOrder },
+    { bank: "SARASWAT" as Bank, label: "Saraswat Bank", ifsc: ["SRCB"], names: /\bSARASWAT\s+(?:CO.?OPERATIVE\s+)?BANK\b/i, dateOrder: "DMY" as DateOrder }];
+  const bankNames = new Set<string>(), ifscCodes = new Set<string>();
+  for (const row of rows.slice(0, Math.max(0, headerRow))) for (const cell of row) {
+    const text = String(cell ?? "");
+    for (const profile of names) if (profile.names.test(text)) bankNames.add(profile.label === "HDFC delimited text" ? "HDFC Bank" : profile.label);
+    for (const match of text.matchAll(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi)) ifscCodes.add(match[0].toUpperCase());
+  }
+  const sourceIfsc = ifscCodes.size === 1 ? [...ifscCodes][0] : undefined;
+  if (!bankNames.size && sourceIfsc) { const profile = names.find(item => item.ifsc.includes(sourceIfsc.slice(0, 4))); if (profile) bankNames.add(profile.label === "HDFC delimited text" ? "HDFC Bank" : profile.label); }
+  return { sourceBankName: bankNames.size === 1 ? [...bankNames][0] : undefined, sourceIfsc };
+}
 const normalized = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function column(row: unknown[], patterns: RegExp[]): number | undefined { const index = row.findIndex(value => patterns.some(pattern => pattern.test(normalized(value)))); return index < 0 ? undefined : index; }
 export function detectColumnMapping(rows: SheetRows, sheet: string): ColumnMapping | undefined {
@@ -71,7 +88,7 @@ export function parseStatementDate(value: unknown, order: DateOrder): string | u
 function amount(value: unknown): number | undefined {
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
   let text = String(value ?? "").trim(); if (!text || /^[-–—]$/.test(text)) return undefined;
-  const negative = /^\(.*\)$/.test(text) || /\bDR\.?$/i.test(text); text = text.replace(/[(),₹\s]/g, "").replace(/(?:INR|RS\.?|CR|DR)$/i, "");
+  const negative = /^\(.*\)$/.test(text) || /DR\.?$/i.test(text); text = text.replace(/[(),₹\s]/g, "").replace(/(?:INR|RS\.?|CR|DR)$/i, "");
   if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return undefined;
   const parsed = Number(text); return Number.isFinite(parsed) ? (negative ? -Math.abs(parsed) : parsed) : undefined;
 }
@@ -80,7 +97,7 @@ export function parseMappedRows(rows: SheetRows, mapping: ColumnMapping, bank: B
   for (let index = mapping.headerRow + 1; index < rows.length; index++) {
     const row = rows[index]; if (!row || row.every(cell => !String(cell ?? "").trim())) continue;
     const date = parseStatementDate(row[mapping.date], mapping.dateOrder); const description = String(row[mapping.narration] ?? "").replace(/\s+/g, " ").trim();
-    if (!date || !description) { skipped++; continue; }
+    if (!date || !description || /^(?:total(?:\s+(?:debit|credit|withdrawal|deposit|transactions?))?|glossary|legend|summary|opening balance|closing balance)\s*[:.-]?\s*$/i.test(description)) { skipped++; continue; }
     const debit = mapping.debit === undefined ? undefined : amount(row[mapping.debit]); const credit = mapping.credit === undefined ? undefined : amount(row[mapping.credit]);
     const signed = mapping.amount === undefined ? undefined : amount(row[mapping.amount]);
     const direction = mapping.direction === undefined ? "" : String(row[mapping.direction] ?? "").trim().toUpperCase().replace(/[^A-Z]/g, "");
@@ -94,6 +111,8 @@ export function parseMappedRows(rows: SheetRows, mapping: ColumnMapping, bank: B
     } else { skipped++; continue; }
     transactions.push({ id: `${bank}-${mapping.sheet}-${index + 1}`, bank, date, description, billingMonth: extractBillingMonth(description), amount: value, kind, balance: mapping.balance === undefined ? undefined : amount(row[mapping.balance]), reference: mapping.reference === undefined ? undefined : String(row[mapping.reference] ?? "").trim() || undefined, sourceRow: index + 1 });
   }
+  const identity = extractBankIdentity(rows, mapping.headerRow);
+  for (const item of transactions) Object.assign(item, identity);
   const warnings: ParseResult["warnings"] = [];
   if (!transactions.length) warnings.push({ code: "NO_TRANSACTIONS", message: "No valid transactions found for this mapping." });
   if (skipped) warnings.push({ code: "MALFORMED_ROW", message: `${skipped} non-transaction or invalid rows skipped.` });

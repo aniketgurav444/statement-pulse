@@ -47,7 +47,7 @@ describe("local analysis engine", () => {
       tx("n3", "SBI", "2026-11-16", "debit", 590, "ONE OFF PAYMENT"),
     ];
     const result = detectRecurringMandates(values);
-    expect(result.map(item => item.description)).toEqual(["L&T Finance home loan EMI", "ICICI Prudential / HIS insurance premium"]);
+    expect(result.map(item => item.description)).toEqual(["NACH L&T FINANCE HOME LOAN", "CMP MANDATE ICICI PRUDENTIAL HIS"]);
     expect(result[1].sourceIds).toHaveLength(2);
     expect(projectMandates(result, "2026-11-20", 30).dues.map(due => due.amount)).toEqual([30000, 1000]);
   });

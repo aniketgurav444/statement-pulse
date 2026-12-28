@@ -1,4 +1,5 @@
 import type { Category, NormalizedTransaction } from "../types/transaction";
+import { merchantCore } from "./merchantSimilarity";
 
 export const categories: Category[] = ["Travel & Hospitality", "Bills", "Fund Transfers & Withdrawals", "Food & Dining", "Food & Groceries", "Shopping (Online & Offline)", "Investments", "ATM Cash Withdrawals", "Misc"];
 export interface NarrationFields { rails: string[]; merchant?: string; vpa?: string; bankGatewayTokens: string[]; }
@@ -40,10 +41,5 @@ export function redactForLocalClassifier(description: string): string {
 }
 
 export function canonicalMerchant(description: string): string {
-  const text = description.toLowerCase();
-  if (/\bketto(?:\d+)?(?:\b|\.)/.test(text)) return "ketto";
-  if (/l\s*(?:&|and)\s*t.*finance/.test(text)) return "lt finance";
-  if (/icici\s*(?:pru|prudential)/.test(text)) return "icici prudential";
-  const known = extractNarrationFields(description).merchant; if (known) return known.toLowerCase();
-  return text.replace(/\b[a-z0-9._-]+@[a-z0-9.-]+\b/g, " ").replace(/\b(?:rrn|utr|ref|reference)\s*[:/-]?\s*[a-z0-9]+/g, " ").replace(/\b\d{4,}\b/g, " ").replace(/\b(?:upi|autopay|mandate|nach|ach|ecs|debit|dr|payment|payu|bank)\b/g, " ").replace(/[^a-z]+/g, " ").trim().replace(/\s+/g, " ");
+  return merchantCore(description).toLowerCase();
 }

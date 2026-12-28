@@ -1,5 +1,6 @@
 import type { Category, NormalizedTransaction, TaxTag } from "../types/transaction";
-import { canonicalMerchant, classifyTransaction } from "./classifier";
+import { classifyTransaction } from "./classifier";
+import { MerchantCandidateIndex, merchantCore, similarMerchantCores } from "./merchantSimilarity";
 
 const upper = (transaction: NormalizedTransaction) => transaction.description.toUpperCase();
 const day = (iso: string) => Number(iso.slice(-2));
@@ -49,34 +50,37 @@ export function detectEarlyMonthIncome(transactions: NormalizedTransaction[]): N
   return transactions.filter(item => item.kind === "credit" && day(item.date) <= 5 && !/(LOAN|EMI|UPI|TRANSFER|IMPS|NEFT|REFUND|REVERSAL)/.test(upper(item)) && /(SALARY|PAYROLL|WAGE|CREDIT)/.test(upper(item)));
 }
 
-export interface RecurringMandate { description: string; amount: number; dayOfMonth: number; sourceIds: string[]; }
-export interface DueProjection { sourceIds: string[]; dueDate: string; amount: number; description?: string; }
+export interface RecurringMandate { description: string; amount: number; dayOfMonth: number; sourceIds: string[]; aliases?: string[]; }
+export interface DueProjection { sourceIds: string[]; dueDate: string; amount: number; description?: string; aliases?: string[]; }
 export interface CashBufferAlert { dueDate: string; amount: number; availableBalance: number; shortfall: number; }
 export type BreakdownRange = "day" | "week" | "month" | "year" | "custom";
 export interface CategoryBreakdownOptions { category: Category; range: BreakdownRange; now: string; start?: string; end?: string; bank?: NormalizedTransaction["bank"] | "ALL"; }
-const explicitMandate = /\b(?:NACH|ACH|ECS|MANDATE)\b|\bS[./ -]?I\b|STANDING INSTRUCTION/i;
-function mandateFingerprint(item: NormalizedTransaction): string {
-  const text = upper(item);
-  if (canonicalMerchant(text) === "ketto") return "KETTO";
-  if (/L\s*(?:&|AND)\s*T.*FINANCE|L\s*AND\s*T.*FINANCE/.test(text)) return "LT FINANCE";
-  if (/ICICI\s*(?:PRU|PRUDENTIAL)|\bHIS\b/.test(text) && /INSUR|PRU|HIS/i.test(text)) return "ICICI PRUDENTIAL HIS";
-  return text.replace(/\b(?:NACH|ACH|ECS|MANDATE|DEBIT|DR|EMI|SI|BULK)\b/g, " ").replace(/\b\d{5,}\b/g, " ").replace(/[^A-Z0-9]+/g, " ").replace(/\s+/g, " ").trim();
-}
-
+const explicitMandate = /\b(?:NACH|ACH|ECS|MANDATE|AUTOPAY)\b|\bS[./ -]?I\b|STANDING INSTRUCTION/i;
 /** Sorting recurring candidates gives stable O(R log R) mandate clustering. */
 export function detectRecurringMandates(transactions: NormalizedTransaction[]): RecurringMandate[] {
   const candidates = transactions
     .filter(item => item.kind === "debit" && Number.isFinite(item.amount) && item.amount > 0 && !/\bATM\b|\bNFS\b|CASH\s*(?:WDL|WITHDRAWAL)/i.test(item.description))
     .sort((a, b) => a.date.localeCompare(b.date));
-  const grouped = new Map<string, NormalizedTransaction[]>();
+  type Group = { core: string; bank: string; day: number; rows: NormalizedTransaction[] };
+  const grouped: Group[] = []; const index = new MerchantCandidateIndex<Group>();
   for (const item of candidates) {
-    const fingerprint = mandateFingerprint(item); if (fingerprint.length < 4) continue;
-    // Keep banks distinct; similar payee names on different accounts are not proof of one mandate.
-    const groupKey = `${item.bank}|${fingerprint}`; const group = grouped.get(groupKey) ?? []; group.push(item); grouped.set(groupKey, group);
+    const core = merchantCore(item.description); if (core.length < 4) continue;
+    const possible = new Set<Group>();
+    for (let offset = -3; offset <= 3; offset++) for (const group of index.find(`${item.bank}|${day(item.date) + offset}`, core)) possible.add(group);
+    const group = [...possible].find(candidate => {
+      if (!similarMerchantCores(core, candidate.core)) return false;
+      const first = candidate.rows[0];
+      const sameMonth = candidate.rows.some(row => row.date.slice(0, 7) === item.date.slice(0, 7));
+      // Equal amounts identify duplicate records. Exact payees in different
+      // months can still form a recurrence when their payment amounts change.
+      return candidate.rows.some(row => row.amount === item.amount) || (!sameMonth && core === candidate.core && Math.max(first.amount, item.amount) / Math.min(first.amount, item.amount) <= 1.25);
+    });
+    if (group) group.rows.push(item);
+    else { const created: Group = { core, bank: item.bank, day: day(item.date), rows: [item] }; grouped.push(created); index.add(`${item.bank}|${created.day}`, core, created); }
   }
   const detected: RecurringMandate[] = [];
-  for (const group of grouped.values()) {
-    const explicit = group.some(item => explicitMandate.test(item.description));
+  for (const entry of grouped) {
+    const group = entry.rows; const explicit = group.some(item => explicitMandate.test(item.description));
     // Duplicate entries in one calendar month count once, even with slightly different dates.
     const months = new Map<string, NormalizedTransaction>();
     for (const item of group) { const month = item.date.slice(0, 7); if (!months.has(month)) months.set(month, item); }
@@ -85,33 +89,36 @@ export function detectRecurringMandates(transactions: NormalizedTransaction[]): 
     const consistent = unique.every((item, index) => index === 0 || (() => { const prev = unique[index - 1]; const delta = (Number(item.date.slice(0, 4)) - Number(prev.date.slice(0, 4))) * 12 + Number(item.date.slice(5, 7)) - Number(prev.date.slice(5, 7)); return delta === 1 && Math.abs(day(item.date) - day(prev.date)) <= 3; })());
     if (!consistent) continue;
     // Ordinary repeated spending is not itself an EMI; only identifiable loan or insurance obligations qualify.
-    if (!explicit && !unique.some(item => /\bEMI\b|LOAN|INSUR|PREMIUM|ICICI\s*PRU|\bHIS\b|L\s*(?:&|AND)\s*T.*FINANCE/i.test(item.description))) continue;
+    if (!explicit && !unique.some(item => /\bEMI\b|LOAN|INSUR|PREMIUM/i.test(item.description))) continue;
     const amounts = unique.map(item => item.amount).sort((a, b) => a - b);
     const middle = Math.floor(amounts.length / 2);
     const amount = amounts.length % 2 ? amounts[middle] : (amounts[middle - 1] + amounts[middle]) / 2;
-    const fingerprint = mandateFingerprint(unique[0]);
-    const description = fingerprint === "LT FINANCE" ? "L&T Finance home loan EMI" : fingerprint === "ICICI PRUDENTIAL HIS" ? "ICICI Prudential / HIS insurance premium" : unique[unique.length - 1].description;
-    detected.push({ description, amount, dayOfMonth: day(unique[unique.length - 1].date), sourceIds: unique.map(item => item.id) });
+    const description = unique[unique.length - 1].description;
+    detected.push({ description, amount, dayOfMonth: day(unique[unique.length - 1].date), sourceIds: unique.map(item => item.id), aliases: [...new Set(group.map(item => item.description))] });
   }
-  return detected.sort((a, b) => Number(!/L&T FINANCE|ICICI PRUDENTIAL/i.test(a.description)) - Number(!/L&T FINANCE|ICICI PRUDENTIAL/i.test(b.description)));
+  return detected;
 }
 export function projectMandates(mandates: RecurringMandate[], from: string, days = 90, availableBalance?: number): { dues: DueProjection[]; alerts: CashBufferAlert[] } {
   const end = addDays(from, days); const dues: DueProjection[] = [];
   for (const mandate of mandates.filter(item => Number.isFinite(item.amount) && item.amount > 0)) for (let cursor = new Date(`${from.slice(0, 7)}-01T00:00:00Z`); cursor.toISOString().slice(0, 10) <= end; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
     const lastDay = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate();
     const dueDate = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(mandate.dayOfMonth, lastDay)).padStart(2, "0")}`;
-    if (dueDate > from && dueDate <= end && Number.isFinite(mandate.amount) && mandate.amount > 0) dues.push({ sourceIds: mandate.sourceIds, dueDate, amount: mandate.amount, description: mandate.description });
+    if (dueDate > from && dueDate <= end && Number.isFinite(mandate.amount) && mandate.amount > 0) dues.push({ sourceIds: mandate.sourceIds, dueDate, amount: mandate.amount, description: mandate.description, aliases: mandate.aliases ?? [mandate.description] });
   }
-  const deduped = new Map<string, DueProjection>();
-  const labelConfidence = (description = "") => (/(?:ONLINE VENTURE|PRUDENTIAL|FINANCE)/i.test(description) ? 2 : 0) + (explicitMandate.test(description) ? 1 : 0);
+  const deduped: DueProjection[] = []; const index = new MerchantCandidateIndex<DueProjection>();
   for (const due of dues) {
-    const merchant = canonicalMerchant(due.description ?? "");
-    const id = merchant ? `${merchant}|${due.dueDate}|${due.amount}` : `${due.sourceIds.join("|")}|${due.dueDate}|${due.amount}`;
-    const existing = deduped.get(id);
-    if (!existing) deduped.set(id, due);
-    else { const better = labelConfidence(due.description) > labelConfidence(existing.description) ? due : existing; deduped.set(id, { ...better, sourceIds: [...new Set([...existing.sourceIds, ...due.sourceIds])] }); }
+    const core = merchantCore(due.description ?? ""); const dayNumber = Number(due.dueDate.slice(8)); const month = due.dueDate.slice(0, 7);
+    const candidates = new Set<DueProjection>();
+    if (core.length >= 4) for (let offset = -2; offset <= 2; offset++) for (const match of index.find(`${month}|${dayNumber + offset}|${due.amount}`, core)) candidates.add(match);
+    const existing = [...candidates].find(item => similarMerchantCores(core, merchantCore(item.description ?? "")));
+    if (!existing) { deduped.push(due); if (core.length >= 4) index.add(`${month}|${dayNumber}|${due.amount}`, core, due); }
+    else {
+      existing.sourceIds = [...new Set([...existing.sourceIds, ...due.sourceIds])];
+      existing.aliases = [...new Set([...(existing.aliases ?? []), ...(due.aliases ?? [])])];
+      if (merchantCore(due.description ?? "").length > merchantCore(existing.description ?? "").length) existing.description = due.description;
+    }
   }
-  const unique = [...deduped.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const unique = deduped.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const alerts = availableBalance === undefined ? [] : unique.filter(due => due.amount > availableBalance).map(due => ({ ...due, availableBalance, shortfall: due.amount - availableBalance }));
   return { dues: unique, alerts };
 }

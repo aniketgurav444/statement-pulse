@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { bankProfiles, balanceContinuityWarning, detectColumnMapping, detectProfile, maskedLayoutSummary, parseMappedRows, parseStatementDate } from "./profiles";
 import { finishMappedImport, importStatementFile } from "../importing/statements";
 import type { NormalizedTransaction } from "../types/transaction";
+import { cleanedCsv } from "../engine/reporting";
 
 const header = ["Date", "Narration", "Withdrawal", "Deposit", "Balance"];
 const bookWith = (rows: unknown[][], sheet = "Ledger") => { const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), sheet); return workbook; };
@@ -80,5 +81,21 @@ describe("profile detection and mapping", () => {
     const result = await importStatementFile({ name: "synthetic.xlsx", arrayBuffer: async () => bytes } as File);
     expect(result.transactions).toHaveLength(2);
     expect(result.message).toMatch(/running balance differs/i);
+  });
+  it("preserves preamble bank and IFSC in mapped CSV exports", async () => {
+    const rows = [["Indian Bank"], ["IFSC", "IDIB000S010"], ["Posted", "Payee", "Amount", "Balance"], ["01/02/2026", "Synthetic Shop", -20, "980.000CR"]];
+    const bytes = XLSX.write(bookWith(rows), { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    const initial = await importStatementFile({ name: "synthetic.xlsx", arrayBuffer: async () => bytes } as File);
+    expect(initial.pending).toBeDefined();
+    const result = finishMappedImport("synthetic.xlsx", initial.pending!, { sheet: "Ledger", headerRow: 2, date: 0, narration: 1, amount: 2, balance: 3, dateOrder: "DMY" });
+    expect(result.transactions[0]).toMatchObject({ sourceBankName: "Indian Bank", sourceIfsc: "IDIB000S010", balance: 980 });
+    expect(cleanedCsv(result.transactions, new Set())).toContain("Indian Bank (IDIB000S010)");
+  });
+  it("skips dated totals and legend footers and parses CR-suffixed 3-decimal balances", () => {
+    const rows = [["Date", "Narration", "Debit", "Credit", "Balance"], ["01/02/2026", "Shop", 100, "", "900.125CR"], ["02/02/2026", "TOTAL", "", 500, "1400.125CR"], ["", "Legend: CR means credit", "", "", ""]];
+    const parsed = parseMappedRows(rows, detectColumnMapping(rows, "Ledger")!);
+    expect(parsed.transactions).toHaveLength(1);
+    expect(parsed.transactions[0].balance).toBe(900.125);
+    expect(parsed.warnings.some(warning => warning.code === "MALFORMED_ROW")).toBe(true);
   });
 });

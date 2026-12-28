@@ -6,6 +6,9 @@ export interface NormalizedTransaction {
   /** Stable ID generated during import; never derived from an account number. */
   id: string;
   bank: Bank;
+  /** Statement preamble metadata, kept in memory and excluded from debug output. */
+  sourceBankName?: string;
+  sourceIfsc?: string;
   date: string; // ISO calendar date, YYYY-MM-DD
   valueDate?: string;
   description: string;

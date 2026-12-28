@@ -26,6 +26,7 @@ describe("transaction classification", () => {
     ], "2026-12-01", 30).dues;
     expect(dues).toHaveLength(2);
     expect(dues.find(due => due.amount === 1000)?.sourceIds).toEqual(["a", "b"]);
+    expect(dues.find(due => due.amount === 1000)?.aliases).toEqual(["KETTO ONLINE VENTURE", "KETTO2.PAYU"]);
   });
   it("passes only allowlisted redacted text to the opt-in local adapter", async () => {
     const narration = "UPI/DR/123456789012/JOHN DOE/john123@okbank RRN 123456789012 PAN ABCDE1234F account 12345678901";

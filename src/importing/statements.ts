@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { balanceContinuityWarning, detectColumnMapping, detectProfile, maskedLayoutSummary, parseMappedRows, parseWorkbook, secondaryBankProfiles, worksheetRows, type ColumnMapping } from "../parsers";
+import { balanceContinuityWarning, detectColumnMapping, detectProfile, extractBankIdentity, maskedLayoutSummary, parseMappedRows, parseWorkbook, secondaryBankProfiles, worksheetRows, type ColumnMapping } from "../parsers";
 import type { Bank, NormalizedTransaction, ParseResult } from "../types/transaction";
 
 export interface PendingMapping { workbook: XLSX.WorkBook; sourceHash: string; bank: Bank; suggested?: ColumnMapping; secondary?: boolean; }
@@ -51,7 +51,15 @@ export async function importStatementFile(file: File): Promise<FileImportResult>
     const legacy = isText ? undefined : legacyBank(book);
     if (legacy) {
       const parsed = parseWorkbook(legacy, book);
-      if (parsed.transactions.length || legacy === "SARASWAT") return finish(file.name, parsed, hash);
+      if (parsed.transactions.length || legacy === "SARASWAT") {
+        const sheetName = book.Sheets[parsed.metadata.sourceSheet ?? ""] ? parsed.metadata.sourceSheet! : book.SheetNames.find(name => /^sheet\d*$/i.test(name)) ?? book.SheetNames[0];
+        if (sheetName) {
+          const rows = worksheetRows(book, sheetName); const header = detectColumnMapping(rows, sheetName)?.headerRow ?? Math.max(0, (parsed.transactions[0]?.sourceRow ?? 1) - 2);
+          const identity = extractBankIdentity(rows, header);
+          parsed.transactions = parsed.transactions.map(item => ({ ...item, ...identity }));
+        }
+        return finish(file.name, parsed, hash);
+      }
     }
     const profile = detectProfile(book, secondaryBankProfiles.filter(candidate => candidate.bank !== "HDFC" || isText)) ??
       (isText && /\bhdfc\b/i.test(file.name.replace(/[_-]/g, " ")) ? secondaryBankProfiles.find(candidate => candidate.bank === "HDFC") : undefined);

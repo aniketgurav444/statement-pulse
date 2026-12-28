@@ -45,6 +45,6 @@ export function normalizeMerchant(description: string): string {
 export const escapeCsvCell = (value: string | number | boolean) => `"${String(value).replace(/"/g, '""')}"`;
 export function cleanedCsv(rows: NormalizedTransaction[], selfTransferIds: Set<string>): string {
   const header = ["Bank", "Date", "Normalized Merchant", "Category", "Amount", "Self-Transfer"];
-  const body = rows.map(row => [row.bank, row.date, normalizeMerchant(row.description), categorize(row).category, row.amount, selfTransferIds.has(row.id)].map(escapeCsvCell).join(","));
+  const body = rows.map(row => [row.sourceBankName ? `${row.sourceBankName}${row.sourceIfsc ? ` (${row.sourceIfsc})` : ""}` : row.sourceIfsc ? `${row.bank} (${row.sourceIfsc})` : row.bank, row.date, normalizeMerchant(row.description), categorize(row).category, row.amount, selfTransferIds.has(row.id)].map(escapeCsvCell).join(","));
   return [header.map(escapeCsvCell).join(","), ...body].join("\r\n");
 }
