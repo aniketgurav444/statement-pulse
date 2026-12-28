@@ -1,5 +1,6 @@
 export * from "./analysis";
 export * from "./accountBalances";
+export * from "./accountOptions";
 export * from "./classifier";
 export * from "./merchantSimilarity";
 export * from "./patternRules";
