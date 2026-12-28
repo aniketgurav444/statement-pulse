@@ -1,5 +1,5 @@
-/** The normalized, bank-neutral record persisted locally after import. */
-export type Bank = "SBI" | "ICICI" | "HDFC" | "SARASWAT" | "UNKNOWN";
+/** Bank-neutral record; imported transactions live only in this page session. */
+export type Bank = "SBI" | "ICICI" | "HDFC" | "SARASWAT" | "AXIS" | "KOTAK" | "PNB" | "BOB" | "CANARA" | "INDUSIND" | "YES" | "FEDERAL" | "IDFC" | "CSB" | "SVC" | "UNKNOWN";
 export type TransactionKind = "debit" | "credit";
 
 export interface NormalizedTransaction {
@@ -36,7 +36,7 @@ export interface StatementMetadata {
 }
 
 export interface ParseWarning {
-  code: "NO_TRANSACTIONS" | "HEADER_NOT_FOUND" | "UNSUPPORTED_SHEET" | "MALFORMED_ROW";
+  code: "NO_TRANSACTIONS" | "HEADER_NOT_FOUND" | "UNSUPPORTED_SHEET" | "MALFORMED_ROW" | "BALANCE_MISMATCH";
   message: string;
 }
 

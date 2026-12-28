@@ -16,6 +16,11 @@ const number = (value: Cell): number | undefined => {
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? Math.abs(parsed) : undefined;
 };
+const balanceNumber = (value: Cell): number | undefined => {
+  const raw = clean(value); if (!raw || /^[-–—]$/.test(raw)) return undefined;
+  const parsed = number(value); if (parsed === undefined) return undefined;
+  return /^(?:-|\()|\bDR\.?$/i.test(raw) ? -parsed : parsed;
+};
 const date = (value: Cell): string | undefined => {
   if (value instanceof Date && !Number.isNaN(value.valueOf())) return value.toISOString().slice(0, 10);
   if (typeof value === "number") {
@@ -53,7 +58,7 @@ function transaction(bank: Bank, sourceRow: number, row: Cell[], columns: { date
   // Amount is always selected from the directional columns—not the balance.
   const kind: TransactionKind = withdrawal > 0 ? "debit" : "credit";
   const amount = withdrawal > 0 ? withdrawal : deposit;
-  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, billingMonth: extractBillingMonth(description), amount, kind, balance: number(row[columns.balance]), reference: columns.reference >= 0 ? clean(row[columns.reference]) || undefined : undefined, sourceRow };
+  return { id: `${bank}-${when}-${sourceRow}-${amount}`, bank, date: when, valueDate: columns.valueDate === undefined ? undefined : date(row[columns.valueDate]), description, billingMonth: extractBillingMonth(description), amount, kind, balance: columns.balance >= 0 ? balanceNumber(row[columns.balance]) : undefined, reference: columns.reference >= 0 ? clean(row[columns.reference]) || undefined : undefined, sourceRow };
 }
 function parseRows(bank: Bank, rows: SheetRows, headerIndex: number, metadata: StatementMetadata, config: { date: string[]; description: string[]; debit: string[]; credit: string[]; balance: string[]; valueDate?: string[]; skip?: (row: Cell[]) => boolean }): ParseResult {
   const headings = rows[headerIndex];
@@ -133,9 +138,9 @@ export function worksheetRows(workbook: XLSX.WorkBook, sheetName: string): Sheet
   if (!sheet) throw new Error(`Expected worksheet '${sheetName}' was not found.`);
   return XLSX.utils.sheet_to_json<Cell[]>(sheet, { header: 1, defval: "", raw: true });
 }
-export function parseWorkbook(bank: Exclude<Bank, "UNKNOWN">, workbook: XLSX.WorkBook): ParseResult {
+export function parseWorkbook(bank: "SBI" | "ICICI" | "HDFC" | "SARASWAT", workbook: XLSX.WorkBook): ParseResult {
   if (bank === "SARASWAT") return parseSaraswatWorkbook(workbook);
-  const sheets: Record<Exclude<Bank, "UNKNOWN">, string> = {
+  const sheets: Record<"SBI" | "ICICI" | "HDFC" | "SARASWAT", string> = {
     SBI: workbook.SheetNames.find(name => /^sheet\d*$/i.test(name)) ?? "sheet",
     ICICI: "OpTransactionHistory", HDFC: "Sheet 1", SARASWAT: workbook.SheetNames[0] ?? ""
   };
