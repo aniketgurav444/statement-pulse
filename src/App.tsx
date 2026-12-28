@@ -10,6 +10,7 @@ import { bankProfiles } from "./parsers";
 import { syntheticDemoTransactions } from "./fixtures/demo";
 import { importStatementFile, sessionTransactionKey, type FileImportResult } from "./importing/statements";
 import type { Bank, Category, NormalizedTransaction } from "./types/transaction";
+import { defaultDashboardFilters } from "./dashboardDefaults";
 
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const colors = ["#0f766e", "#2563eb", "#d97706", "#db2777", "#7c3aed", "#64748b", "#0891b2"];
@@ -21,7 +22,7 @@ export default function App() {
   const [rawItems, setItems] = useState<NormalizedTransaction[]>([]); const [statuses, setStatuses] = useState<FileImportResult[]>([]);
   const [rules, setRules] = useState<PatternRule[]>([]);
   const items = useMemo(() => rawItems.map(item => enrichTransaction(item, rules)), [rawItems, rules]);
-  const [bank, setBank] = useState<"ALL" | Bank>("ALL"); const [period, setPeriod] = useState("30"); const [view, setView] = useState<"categories" | "transactions">("categories"); const [insight, setInsight] = useState<"emi" | "tax">("emi"); const [search, setSearch] = useState(""); const [drop, setDrop] = useState(false);
+  const [bank, setBank] = useState<"ALL" | Bank>(defaultDashboardFilters.account); const [period, setPeriod] = useState<string>(defaultDashboardFilters.timeframe); const [view, setView] = useState<"categories" | "transactions">("categories"); const [insight, setInsight] = useState<"emi" | "tax">("emi"); const [search, setSearch] = useState(""); const [drop, setDrop] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null); const [breakdownRange, setBreakdownRange] = useState<BreakdownRange>("month"); const [customStart, setCustomStart] = useState(""); const [customEnd, setCustomEnd] = useState("");
   const [selectedKpi, setSelectedKpi] = useState<string | null>(null);
   const [privacy, setPrivacy] = useState(false); const input = useRef<HTMLInputElement>(null);

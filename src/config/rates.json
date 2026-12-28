@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "asOf": "2026-12-28",
+  "description": "Illustrative planning assumptions, not current market rates.",
+  "annualPercent": {
+    "fd": { "conservative": 4, "base": 6, "stretch": 7 },
+    "rd": { "conservative": 4, "base": 6, "stretch": 7 },
+    "debt_mf": { "conservative": 3, "base": 5, "stretch": 7 }
+  },
+  "taxDragPercent": 10,
+  "inflationPercent": 5
+}
