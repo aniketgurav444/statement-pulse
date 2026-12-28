@@ -1,4 +1,4 @@
-const CACHE = "moneytrace-v1";
+const CACHE = "moneyupload-v1";
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.add("/")).then(() => self.skipWaiting())));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", event => {

@@ -1,3 +1,3 @@
-# MoneyTrace
+# MoneyUpload
 
-Formerly StatementPulse.
+Formerly StatementPulse / MoneyTrace.

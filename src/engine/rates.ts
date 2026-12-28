@@ -4,8 +4,8 @@ import type { SavingType } from "./goals";
 export type RateScenario = "conservative" | "base" | "stretch";
 export type RateBucket = "fd" | "rd" | "debt_mf";
 export interface RateConfig { version: 1; asOf: string; description: string; annualPercent: Record<RateBucket, Record<RateScenario, number>>; taxDragPercent: number; inflationPercent: number; }
-export const rateStorageKey = "moneytrace-rate-assumptions-v1";
-const legacyRateStorageKey = "statement-pulse-rate-assumptions-v1";
+export const rateStorageKey = "moneyupload-rate-assumptions-v1";
+const legacyRateStorageKeys = ["moneytrace-rate-assumptions-v1", "statement-pulse-rate-assumptions-v1"];
 export const defaultRates: RateConfig = defaults as RateConfig;
 const buckets: RateBucket[] = ["fd", "rd", "debt_mf"];
 const scenarios: RateScenario[] = ["conservative", "base", "stretch"];
@@ -30,13 +30,13 @@ export function validateRateConfig(input: unknown): RateConfig | undefined {
 }
 type RateStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export function loadRates(storage: RateStorage): RateConfig {
-  try { const value = storage.getItem(rateStorageKey) ?? storage.getItem(legacyRateStorageKey); return value ? validateRateConfig(JSON.parse(value)) ?? defaultRates : defaultRates; } catch { return defaultRates; }
+  try { const value = storage.getItem(rateStorageKey) ?? legacyRateStorageKeys.map(key => storage.getItem(key)).find(item => item !== null); return value ? validateRateConfig(JSON.parse(value)) ?? defaultRates : defaultRates; } catch { return defaultRates; }
 }
 export function saveRates(storage: RateStorage, value: unknown): RateConfig {
   const config = validateRateConfig(value); if (!config) throw new Error("Invalid rate configuration. Check version, dates and percentage values (0–100).");
   storage.setItem(rateStorageKey, JSON.stringify(config)); return config;
 }
-export function clearRates(storage: RateStorage): void { storage.removeItem(rateStorageKey); storage.removeItem(legacyRateStorageKey); }
+export function clearRates(storage: RateStorage): void { storage.removeItem(rateStorageKey); legacyRateStorageKeys.forEach(key => storage.removeItem(key)); }
 export function rateFor(config: RateConfig, type: SavingType, scenario: RateScenario): number { return config.annualPercent[type === "fd" || type === "rd" ? type : "debt_mf"][scenario]; }
 
 /** End-of-month contributions; nominal annual effective rates, optionally

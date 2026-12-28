@@ -1,6 +1,6 @@
 {
-  "name": "MoneyTrace",
-  "short_name": "MoneyTrace",
+  "name": "MoneyUpload",
+  "short_name": "MoneyUpload",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
